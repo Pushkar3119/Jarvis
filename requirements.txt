@@ -3,3 +3,8 @@ piper-tts>=1.4,<2
 SpeechRecognition[audio]>=3.14,<4
 Pillow>=11,<13
 psutil>=6,<8
+pycaw>=20251023; sys_platform == "win32"
+pywin32>=306; sys_platform == "win32"
+screen-brightness-control>=0.24,<1; sys_platform == "win32"
+winrt-Windows.Media.Control>=3.2; sys_platform == "win32"
+yt-dlp>=2025.10.22

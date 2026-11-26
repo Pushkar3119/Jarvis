@@ -22,6 +22,7 @@ class Settings:
     piper_model: Path | None = None
     folders: dict[str, Path] = field(default_factory=dict)
     projects: dict[str, Project] = field(default_factory=dict)
+    shortcuts: dict[str, Path] = field(default_factory=dict)
 
 
 def _table(value: object, name: str) -> dict:
@@ -63,6 +64,10 @@ def load_settings(file: Path) -> Settings:
         name: _path(value, f"folders.{name}", base)
         for name, value in _aliases(data.get("folders", {}), "folders").items()
     }
+    shortcuts = {
+        name: _path(value, f"shortcuts.{name}", base)
+        for name, value in _aliases(data.get("shortcuts", {}), "shortcuts").items()
+    }
     projects = {}
     for name, value in _aliases(data.get("projects", {}), "projects").items():
         project = _table(value, f"projects.{name}")
@@ -81,4 +86,5 @@ def load_settings(file: Path) -> Settings:
         piper_model=_path(voice["piper_model"], "voice.piper_model", base) if "piper_model" in voice else None,
         folders=folders,
         projects=projects,
+        shortcuts=shortcuts,
     )

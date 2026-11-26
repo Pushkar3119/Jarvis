@@ -25,6 +25,21 @@ class Action(StrEnum):
     SORT = "sort_folder"
     START_SERVER = "start_server"
     STOP_SERVER = "stop_server"
+    OPEN_TARGET = "open_target"
+    OPEN_CLIPBOARD_LINK = "open_clipboard_link"
+    FOCUS_APP = "focus_app"
+    MINIMIZE_APP = "minimize_app"
+    CLOSE_APP = "close_app"
+    VOLUME = "volume"
+    BRIGHTNESS = "brightness"
+    MEDIA = "media"
+    BATTERY = "battery_status"
+    SCREENSHOT = "take_screenshot"
+    WEB_SEARCH = "web_search"
+    YOUTUBE_SEARCH = "youtube_search"
+    YOUTUBE_CHANNEL = "youtube_channel"
+    YOUTUBE_VIDEO = "youtube_video"
+    YOUTUBE_RESULT = "youtube_result"
 
 
 @dataclass(frozen=True)
@@ -32,6 +47,7 @@ class Decision:
     action: Action
     target: str = ""
     message: str = ""
+    value: int | None = None
 
 
 Message = dict[str, str]
@@ -43,10 +59,16 @@ class Model(Protocol):
     def explain(self, request: str, source: str, text: str) -> str: ...
 
 
+_MODEL_ACTIONS = (
+    Action.REPLY, Action.SYSTEM_STATUS, Action.CLIPBOARD, Action.SCREEN,
+    Action.PREVIEW_SORT, Action.SORT, Action.START_SERVER, Action.STOP_SERVER,
+)
+
+
 DECISION_SCHEMA = {
     "type": "object",
     "properties": {
-        "action": {"type": "string", "enum": [action.value for action in Action]},
+        "action": {"type": "string", "enum": _MODEL_ACTIONS},
         "message": {"type": "string"},
     },
     "required": ["action", "message"],
@@ -147,7 +169,7 @@ class OllamaModel:
             else:
                 actions.update((Action.START_SERVER, Action.STOP_SERVER))
         if not actions:
-            return tuple(Action)
+            return _MODEL_ACTIONS
         if len(actions) == 1:
             action = next(iter(actions))
             verbs = _DIRECT_VERBS.get(action)
@@ -157,7 +179,7 @@ class OllamaModel:
             ):
                 return (action,)
         actions.add(Action.REPLY)
-        return tuple(action for action in Action if action in actions)
+        return tuple(action for action in _MODEL_ACTIONS if action in actions)
 
     def decide(self, request: str, history: Sequence[Message]) -> Decision:
         context = ()

@@ -11,7 +11,10 @@ from typing import Literal
 from . import JarvisError
 from .automation import Servers, apply_sort, plan_sort
 from .config import Settings
+from .controls import CONTROL_ACTIONS
 from .desktop import Desktop
+from .desktop_requests import control_request
+from .links import http_url
 from .model import Action, Decision, Message, Model
 
 
@@ -53,6 +56,7 @@ class Assistant:
     def __init__(self, model: Model, desktop: Desktop, settings: Settings, servers: Servers):
         self.model = model
         self.desktop = desktop
+        self.controls = desktop.make_controls(settings)
         self.folders = settings.folders
         self.servers = servers
         self.history: deque[Message] = deque(maxlen=12)
@@ -79,7 +83,7 @@ class Assistant:
         request = request[:2000]
         routed_at = perf_counter()
         try:
-            decision = self.model.decide(request, list(self.history))
+            decision = control_request(request, self.servers.projects) or self.model.decide(request, list(self.history))
         except _ACTION_ERRORS as error:
             return self._finish(request, Turn(str(error), status="error", routing_ms=_elapsed_ms(routed_at)))
 
@@ -132,6 +136,16 @@ class Assistant:
         action, target = decision.action, decision.target
         if action is Action.REPLY:
             return decision.message
+        if action is Action.CLOSE_APP:
+            prompt, perform = self.controls.close_plan(target)
+            return _Proposal(prompt, perform, f"Kept {target} open.")
+        if action is Action.OPEN_CLIPBOARD_LINK:
+            url = http_url(self.desktop.clipboard_text(), allow_domain=False)
+            if url is None:
+                raise JarvisError("Copy an HTTP or HTTPS link to the clipboard first.")
+            return self.controls.execute(replace(decision, target=url))
+        if action in CONTROL_ACTIONS:
+            return self.controls.execute(decision)
         if action is Action.SYSTEM_STATUS:
             return self.desktop.system_status()
         if action in (Action.CLIPBOARD, Action.SCREEN):

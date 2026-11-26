@@ -7,6 +7,10 @@ piper_model = "models/piper/en_US-lessac-medium.onnx"
 [folders]
 inbox = "./inbox"
 
+[shortcuts]
+# Add a local file, folder, or trusted application path to open by name.
+# resume = "~/Documents/Resume.pdf"
+
 [projects.site]
 directory = "./site"
 command = ["python", "-m", "http.server", "8000", "--bind", "127.0.0.1"]

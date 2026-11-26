@@ -16,7 +16,28 @@ cd Jarvis
 python -m jarvis --demo --app
 ```
 
-The workbench opens in your default browser. The demo uses sample screen, clipboard, and system data. It makes real file moves in a temporary workspace. Use `Ctrl+C` in the terminal to close the session and stop its servers. For the terminal demo, run `python -m jarvis --demo`.
+The workbench opens in your default browser. The demo uses sample desktop data and simulates device controls and app launches. It makes real file moves in a temporary workspace. Use `Ctrl+C` in the terminal to close the session and stop its servers. For the terminal demo, run `python -m jarvis --demo`.
+
+## Control Windows with your voice
+
+| Say | What Jarvis does in local mode |
+| --- | --- |
+| “Open Chrome” or “Open Notepad” | Opens a Windows app by its Start menu name. |
+| “Switch to Chrome” or “Minimize Chrome” | Brings an open window to the front or minimizes it. |
+| “Close Notepad” | Asks for approval, then requests a normal window close. Windows can show a save prompt. |
+| “Set volume to forty percent” or “Turn volume down by ten” | Changes the default audio output. “Mute” and “Unmute” work independently. |
+| “Lower brightness by fifteen percent” or “Set brightness to sixty percent” | Adjusts the first display Windows can control. Display support depends on the monitor and its driver. |
+| “Open Downloads” or “Open resume.pdf” | Opens a known folder or finds a document by name in Desktop, Documents, Downloads, and configured folders. |
+| “Open Bluetooth settings” or “Open display settings” | Opens the requested Windows Settings page. |
+| “Open YouTube channel at MKBHD” or “Play Me at the zoo on YouTube” | Opens a direct channel or video link when it can resolve the name. It opens search results when there is no match. |
+| “Search YouTube for Python asyncio” or “Search the web for tomorrow’s weather” | Opens the search results in your default browser. Follow a YouTube search with “Play the first YouTube result” to select a video by rank. |
+| “Open the link I copied” | Opens an HTTP or HTTPS link from the clipboard. |
+| “Pause playback,” “Resume playback,” or “Next track” | Sends a playback command to the active Windows media player. |
+| “Check my battery” or “Take a screenshot” | Reads power status or saves a PNG under `Pictures/Jarvis`. |
+
+Say “What can you do?” for a spoken list. Voice recognition and desktop command handling run locally. Web searches and YouTube use your internet connection.
+
+## Desktop context and project tools
 
 | Ask Jarvis | What happens in local mode |
 | --- | --- |
@@ -31,8 +52,10 @@ The workbench opens in your default browser. The demo uses sample screen, clipbo
 
 ```mermaid
 flowchart LR
-    A[Voice via Whisper or typed request] --> B[Llama 3 selects an action]
-    B --> C[Resolve a configured target from the conversation]
+    A[Voice via Whisper or typed request] --> B{Recognized desktop command?}
+    B -->|Yes| C[Resolve the typed action and target]
+    B -->|Conversational request| M[Llama 3 selects an action]
+    M --> C
     C --> D{Approval required?}
     D -->|Yes| E[Present plan and await approval]
     D -->|No| F[Run the Python action]
@@ -42,7 +65,7 @@ flowchart LR
     G --> H[Workbench, terminal or Piper speech]
 ```
 
-- **Structured routing.** Jarvis narrows the allowed actions to the current request and validates the model's response. It resolves folder and project aliases from the user's request or a clear follow-up, and asks for clarification when needed.
+- **Structured routing.** Clear desktop commands resolve directly to typed actions with the app name, percentage, or search text taken from the request. For conversational tools, Jarvis narrows the allowed actions and validates the model's response. It resolves folder and project aliases from the request or a clear follow-up.
 - **Inspect and approve.** A file sort snapshots its plan. A single-use approval applies only that plan. The workbench shows the chosen action, target, status, and timings.
 - **Local context.** Recent exchanges stay in memory. Screen and clipboard text go to a separate Llama 3 explanation request. The workbench has a loopback address and a per-session access key.
 
@@ -84,6 +107,8 @@ ollama pull llama3
 For a smaller download, run `ollama pull llama3.2:1b-instruct-q4_K_M` and set `model = "llama3.2:1b-instruct-q4_K_M"` in `config.toml` before launching Jarvis. [Llama 3.2 model details](https://ollama.com/library/llama3.2:1b-instruct-q4_K_M)
 
 Start by asking **Check CPU and RAM** for live readings. Add a sample file to `inbox`, then try **Organize files** and review the plan before approving. For your own folders and development projects, edit the corresponding `[folders]` and `[projects.<alias>]` entries in `config.toml`.
+
+Add `[shortcuts]` entries for files, folders, or trusted applications you want to open by name. For example, `resume = "~/Documents/Resume.pdf"` enables “Open resume”. If you already set up Jarvis, rerun the `pip install -r requirements.txt` command to install the Windows control dependencies.
 
 Local mode reads text from the Windows clipboard. For screen explanations, install Tesseract with English language data and add `tesseract.exe` to `PATH`. [Tesseract setup](https://tesseract-ocr.github.io/tessdoc/Installation.html)
 

@@ -20,6 +20,21 @@ const actionLabels = {
   sort_folder: "Organize folder",
   start_server: "Start dev server",
   stop_server: "Stop dev server",
+  open_target: "Open app, file or page",
+  open_clipboard_link: "Open clipboard link",
+  focus_app: "Switch to app",
+  minimize_app: "Minimize app",
+  close_app: "Close app",
+  volume: "Control volume",
+  brightness: "Control brightness",
+  media: "Control playback",
+  battery_status: "Check battery",
+  take_screenshot: "Take screenshot",
+  web_search: "Search the web",
+  youtube_search: "Search YouTube",
+  youtube_channel: "Open YouTube channel",
+  youtube_video: "Open YouTube video",
+  youtube_result: "Open YouTube result",
 };
 const statusLabels = {
   completed: "Completed",
@@ -240,6 +255,11 @@ async function connect() {
       operations.push(["■", "Stop dev server", `Stop the ${name} server`]);
     }
     addWorkflows("Automation", operations);
+    addWorkflows("Laptop", [
+      ["♪", "Check volume", "Check the volume"],
+      ["◉", "Check brightness", "Check the brightness"],
+      ["▶", "Open YouTube", "Open YouTube"],
+    ]);
     message("assistant", "Choose a workflow or describe a task. You can inspect the selected action and approve changes to files or a server launch.");
     if (session.pending) render(session.pending);
   } catch (error) {

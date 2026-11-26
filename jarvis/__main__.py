@@ -24,7 +24,9 @@ def _session(assistant: Assistant, voice: Voice | None) -> None:
             request = voice.listen()
             if request:
                 print(f"You: {request}")
-        if request.casefold().strip(" .!?") in {"exit", "quit", "goodbye", "stop listening"}:
+        if request.casefold().strip(" .!?") in {
+            "exit", "quit", "goodbye", "stop listening", "close jarvis", "exit jarvis", "quit jarvis",
+        }:
             raise EOFError
         return request
 

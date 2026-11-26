@@ -5,9 +5,14 @@ import shutil
 import subprocess
 
 from . import JarvisError
+from .config import Settings
+from .controls import WindowsControls
 
 
 class Desktop:
+    def make_controls(self, settings: Settings) -> WindowsControls:
+        return WindowsControls(settings)
+
     def system_status(self) -> str:
         try:
             import psutil
