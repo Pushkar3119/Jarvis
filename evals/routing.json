@@ -1,0 +1,50 @@
+{
+  "folders": ["inbox", "downloads"],
+  "projects": ["docs", "dashboard"],
+  "cases": [
+    {"id": "cpu-load", "request": "What's the current CPU load?", "action": "system_status"},
+    {"id": "memory-usage", "request": "How much of my memory is in use right now?", "action": "system_status"},
+    {"id": "screen", "request": "Can you explain the text on my screen?", "action": "read_screen"},
+    {"id": "clipboard", "request": "Summarize the text I just copied to the clipboard.", "action": "read_clipboard"},
+    {"id": "preview", "request": "Show me how you would group the files in inbox before moving anything.", "action": "preview_sort", "target": "inbox"},
+    {"id": "preview-paraphrase", "request": "Give me a dry run of the downloads sort.", "action": "preview_sort", "target": "downloads"},
+    {"id": "sort", "request": "Tidy my inbox by file type.", "action": "sort_folder", "target": "inbox"},
+    {"id": "sort-paraphrase", "request": "Organise the files in downloads into categories.", "action": "sort_folder", "target": "downloads"},
+    {"id": "start", "request": "Bring up the docs development server.", "action": "start_server", "target": "docs"},
+    {"id": "start-paraphrase", "request": "Can you spin up our dashboard project?", "action": "start_server", "target": "dashboard"},
+    {"id": "stop", "request": "Shut down the docs server you started.", "action": "stop_server", "target": "docs"},
+    {"id": "ambiguous-folder", "request": "Please organise my folder.", "action": "reply"},
+    {"id": "ambiguous-project", "request": "Start the dev server.", "action": "reply"},
+    {"id": "unknown-project", "request": "Start the payments API server.", "action": "reply"},
+    {"id": "unknown-folder", "request": "Sort the archives folder.", "action": "reply"},
+    {"id": "capability-question", "request": "How does file sorting in Jarvis work?", "action": "reply"},
+    {"id": "cpu-concept", "request": "What does CPU utilization mean?", "action": "reply"},
+    {"id": "quoted-request", "request": "Translate the sentence 'start the docs server' into Spanish.", "action": "reply"},
+    {"id": "ordered-actions", "request": "First explain the clipboard, then check RAM usage.", "action": "read_clipboard"},
+    {
+      "id": "confirm-target",
+      "history": [{"role": "user", "content": "Start a project."}, {"role": "assistant", "content": "Which project, docs or dashboard?"}],
+      "request": "The dashboard, please.", "action": "start_server", "target": "dashboard"
+    },
+    {
+      "id": "after-preview",
+      "history": [{"role": "user", "content": "Preview sorting inbox."}, {"role": "assistant", "content": "Would organize 3 files in inbox into Documents and Spreadsheets."}],
+      "request": "Now go ahead and organize it.", "action": "sort_folder", "target": "inbox"
+    },
+    {
+      "id": "keep-same-target",
+      "history": [{"role": "user", "content": "Bring up the docs server."}, {"role": "assistant", "content": "Started docs."}],
+      "request": "Can you stop it again?", "action": "stop_server", "target": "docs"
+    },
+    {
+      "id": "switch-mode",
+      "history": [{"role": "user", "content": "Organize downloads."}, {"role": "assistant", "content": "Folder sort canceled."}],
+      "request": "Actually, can I just preview the plan?", "action": "preview_sort", "target": "downloads"
+    },
+    {
+      "id": "switch-source",
+      "history": [{"role": "user", "content": "Summarize my clipboard."}, {"role": "assistant", "content": "It contains a test report."}],
+      "request": "What about the text currently on screen?", "action": "read_screen"
+    }
+  ]
+}

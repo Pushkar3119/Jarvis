@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jarvis Workbench</title>
+  <link rel="stylesheet" href="/workbench.css">
+  <script src="/workbench.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div>
+          <h1>Jarvis</h1>
+          <p>Desktop workbench</p>
+        </div>
+      </div>
+      <div id="connection" class="connection" role="status">
+        <span class="signal" aria-hidden="true"></span><span id="session-state">Connecting</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <nav class="panel sidebar" aria-labelledby="workflows-title">
+      <div class="panel-header"><h2 id="workflows-title">Workflows</h2></div>
+      <div id="workflows" class="workflows"></div>
+      <div class="runtime">
+        <span id="runtime-mode" class="runtime-mode">Local session</span>
+        <p id="runtime-note"></p>
+      </div>
+    </nav>
+
+    <section class="panel conversation" aria-labelledby="conversation-title">
+      <div class="panel-header conversation-header">
+        <h2 id="conversation-title">Conversation</h2>
+        <span id="model-label" class="model-label"></span>
+      </div>
+      <div id="transcript" class="transcript" role="log" aria-label="Conversation messages" tabindex="0"></div>
+      <form id="composer" class="composer">
+        <label class="sr-only" for="request">Ask Jarvis</label>
+        <div class="input-row">
+          <textarea id="request" rows="1" maxlength="2000" placeholder="Ask Jarvis to do something…" required disabled></textarea>
+          <button type="submit" class="primary send" id="send" disabled>Send <span aria-hidden="true">↵</span></button>
+        </div>
+        <p class="input-hint">Enter to send <span aria-hidden="true">·</span> Shift + Enter for a new line</p>
+      </form>
+    </section>
+
+    <aside class="panel inspector" aria-labelledby="inspector-title">
+      <div class="panel-header"><h2 id="inspector-title">Action inspector</h2></div>
+      <div class="inspector-body">
+        <p id="empty-inspector" class="muted">The selected action and its result will appear here.</p>
+        <div id="receipt" hidden>
+          <div id="result-state" class="result-state"></div>
+          <dl class="facts">
+            <div><dt>Action</dt><dd id="result-action"></dd></div>
+            <div id="target-row" hidden><dt>Target</dt><dd id="result-target"></dd></div>
+            <div id="routing-row" hidden><dt>Routing</dt><dd id="result-routing"></dd></div>
+            <div id="execution-row" hidden><dt>Execution</dt><dd id="result-execution"></dd></div>
+          </dl>
+          <section id="move-plan" class="move-plan" hidden>
+            <h3>Planned moves</h3>
+            <ul id="moves"></ul>
+          </section>
+        </div>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

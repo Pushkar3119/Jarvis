@@ -156,7 +156,7 @@ class Servers:
         except subprocess.TimeoutExpired:
             address = f" {project.url}" if project.url else ""
             return f"Started {name} with process ID {process.pid}.{address}\nLog file: {log_path}"
-        return f"{name} exited with code {exit_code}.\nLog file: {log_path}"
+        raise JarvisError(f"{name} exited during startup with code {exit_code}.\nLog file: {log_path}")
 
     def stop(self, name: str) -> str:
         process = self.processes.get(name)

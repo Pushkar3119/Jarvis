@@ -3,12 +3,50 @@
 import subprocess
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass, replace
+from secrets import token_urlsafe
+from time import perf_counter
+from typing import Literal
 
 from . import JarvisError
 from .automation import Servers, apply_sort, plan_sort
 from .config import Settings
 from .desktop import Desktop
-from .model import Action, Message, Model
+from .model import Action, Decision, Message, Model
+
+
+@dataclass(frozen=True)
+class Turn:
+    message: str
+    action: Action | None = None
+    target: str = ""
+    status: Literal["completed", "awaiting_approval", "declined", "error"] = "completed"
+    routing_ms: float | None = None
+    action_ms: float | None = None
+    approval_id: str | None = None
+    moves: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class _Proposal:
+    prompt: str
+    perform: Callable[[], str]
+    declined_message: str
+    moves: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class _PendingTurn:
+    request: str
+    result: Turn
+    proposal: _Proposal
+
+
+def _elapsed_ms(start: float) -> float:
+    return round((perf_counter() - start) * 1000, 1)
+
+
+_ACTION_ERRORS = (JarvisError, OSError, subprocess.SubprocessError)
 
 
 class Assistant:
@@ -18,21 +56,79 @@ class Assistant:
         self.folders = settings.folders
         self.servers = servers
         self.history: deque[Message] = deque(maxlen=12)
+        self._pending: _PendingTurn | None = None
 
     def respond(self, request: str, confirm: Callable[[str], bool]) -> str:
-        request = request[:2000]
+        result = self.begin(request)
+        if result.approval_id is None:
+            return result.message
         try:
-            response = self._respond(request, confirm)
-        except (JarvisError, OSError, subprocess.SubprocessError) as error:
-            response = str(error)
+            approved = confirm(result.message)
+        except (EOFError, KeyboardInterrupt):
+            self._pending = None
+            raise
+        return self.confirm(result.approval_id, approved).message
+
+    @property
+    def pending(self) -> Turn | None:
+        return self._pending.result if self._pending is not None else None
+
+    def begin(self, request: str) -> Turn:
+        if self._pending is not None:
+            raise JarvisError("Approve or decline the pending action before starting another request.")
+        request = request[:2000]
+        routed_at = perf_counter()
+        try:
+            decision = self.model.decide(request, list(self.history))
+        except _ACTION_ERRORS as error:
+            return self._finish(request, Turn(str(error), status="error", routing_ms=_elapsed_ms(routed_at)))
+
+        receipt = Turn("", action=decision.action, target=decision.target, routing_ms=_elapsed_ms(routed_at))
+        action_started = perf_counter()
+        try:
+            outcome = self._dispatch(decision, request)
+        except _ACTION_ERRORS as error:
+            return self._finish(request, replace(
+                receipt, message=str(error), status="error", action_ms=_elapsed_ms(action_started),
+            ))
+        if isinstance(outcome, _Proposal):
+            result = replace(
+                receipt, message=outcome.prompt, status="awaiting_approval",
+                approval_id=token_urlsafe(16), moves=outcome.moves,
+            )
+            self._pending = _PendingTurn(request, result, outcome)
+            return result
+        return self._finish(request, replace(receipt, message=outcome, action_ms=_elapsed_ms(action_started)))
+
+    def confirm(self, approval_id: str, approved: bool) -> Turn:
+        pending = self._pending
+        if pending is None or pending.result.approval_id != approval_id:
+            raise JarvisError("This action is no longer awaiting approval.")
+        self._pending = None
+        receipt = replace(pending.result, approval_id=None)
+        if not approved:
+            return self._finish(pending.request, replace(
+                receipt, message=pending.proposal.declined_message, status="declined",
+            ))
+
+        started_at = perf_counter()
+        try:
+            message = pending.proposal.perform()
+            status = "completed"
+        except _ACTION_ERRORS as error:
+            message, status = str(error), "error"
+        return self._finish(pending.request, replace(
+            receipt, message=message, status=status, action_ms=_elapsed_ms(started_at),
+        ))
+
+    def _finish(self, request: str, result: Turn) -> Turn:
         self.history.extend((
             {"role": "user", "content": request},
-            {"role": "assistant", "content": response[:1200]},
+            {"role": "assistant", "content": result.message[:1200]},
         ))
-        return response
+        return result
 
-    def _respond(self, request: str, confirm: Callable[[str], bool]) -> str:
-        decision = self.model.decide(request, list(self.history))
+    def _dispatch(self, decision: Decision, request: str) -> str | _Proposal:
         action, target = decision.action, decision.target
         if action is Action.REPLY:
             return decision.message
@@ -50,19 +146,26 @@ class Assistant:
         if action in (Action.PREVIEW_SORT, Action.SORT):
             if target not in self.folders:
                 choices = ", ".join(sorted(self.folders)) or "none"
-                return f"Choose a configured folder. Available folders: {choices}."
+                raise JarvisError(f"Choose a configured folder. Available folders: {choices}.")
             plan = plan_sort(target, self.folders[target])
             if action is Action.PREVIEW_SORT or not plan.moves:
                 return plan.describe()
-            return apply_sort(plan) if confirm(plan.describe() + " Move these files?") else "Folder sort canceled."
+            return _Proposal(
+                plan.describe() + " Move these files?",
+                lambda: apply_sort(plan),
+                "Folder sort canceled.",
+                tuple((move.source.name, move.destination.parent.name) for move in plan.moves[:12]),
+            )
 
         if action in (Action.START_SERVER, Action.STOP_SERVER):
             if target not in self.servers.projects:
                 choices = ", ".join(sorted(self.servers.projects)) or "none"
-                return f"Choose a configured project. Available projects: {choices}."
+                raise JarvisError(f"Choose a configured project. Available projects: {choices}.")
             if action is Action.STOP_SERVER:
                 return self.servers.stop(target)
-            if confirm(f"Start the {target} development server?"):
-                return self.servers.start(target)
-            return "Server start canceled."
+            return _Proposal(
+                f"Start the {target} development server?",
+                lambda: self.servers.start(target),
+                "Server start canceled.",
+            )
         raise JarvisError("This action is unavailable.")

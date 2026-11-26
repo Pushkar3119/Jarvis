@@ -1,40 +1,69 @@
 # Jarvis Local AI
 
-Jarvis is a Python voice-to-voice desktop assistant for Windows. It transcribes speech with Whisper, uses Llama 3 to understand requests in context, and reads replies aloud with Piper. The language model can select Python actions for everyday desktop tasks.
+Jarvis turns natural-language requests into desktop actions you can inspect. It uses Whisper for speech recognition, Llama 3 through Ollama to select an action, and Piper to speak the result. Python handles the desktop work and asks for approval before moving files or starting a development server.
 
-## Try it without models
+[![Verify Jarvis](https://github.com/Pushkar3119/Jarvis/actions/workflows/verify.yml/badge.svg)](https://github.com/Pushkar3119/Jarvis/actions/workflows/verify.yml)
 
-Run the demo from the repository root with Python 3.11 or later. It uses the Python standard library.
+![Jarvis workbench showing a clipboard summary and three proposed file moves awaiting approval](docs/workbench.png)
 
-```powershell
+## Try the demo
+
+The browser demo runs with the Python 3.11+ standard library. Use **Organize files** to inspect the proposed moves. Choose **Approve**, then run **Preview folder sort** again to see the result. Try **Start dev server** to launch a real loopback server and open its test page.
+
+```sh
 git clone https://github.com/Pushkar3119/Jarvis.git
 cd Jarvis
-python -m jarvis --demo
+python -m jarvis --demo --app
 ```
 
-| Try saying or typing | What Jarvis does |
+The workbench opens in your default browser. The demo uses sample screen, clipboard, and system data. It makes real file moves in a temporary workspace. Use `Ctrl+C` in the terminal to close the session and stop its servers. For the terminal demo, run `python -m jarvis --demo`.
+
+| Ask Jarvis | What happens in local mode |
 | --- | --- |
-| `Explain what is on the screen` | Explains text captured from the primary display using local OCR. |
-| `Summarize my clipboard` | Explains the current Windows clipboard text. |
-| `How much CPU and RAM am I using?` | Reports CPU load and memory usage. |
-| `Preview sorting the inbox` | Shows how files would be grouped by type. |
-| `Organize the inbox` | Moves the previewed files after confirmation and skips existing destinations. |
-| `Start the demo server` | Starts a named development project after confirmation. |
+| “Explain what’s on my screen.” | Captures the primary display, extracts text with local OCR, and explains the text. |
+| “Summarize my clipboard.” | Reads text from the Windows clipboard and sends it to local Llama 3 for a summary. |
+| “How much CPU and RAM am I using?” | Reads live CPU and memory figures using psutil. |
+| “Preview sorting the inbox.” | Groups top-level files by extension and reports the planned destinations. |
+| “Organize the inbox.” | Applies the approved plan and skips files that changed or would overwrite an existing destination. |
+| “Start the site server.” | Launches the command for the named project after approval and tracks it for cleanup. |
 
-The text demo uses sample desktop text and system metrics. It sorts real files in a temporary inbox and serves a small test page over loopback. Use `Stop the demo server` to stop it or `quit` to end the session and clean up.
+## How decisions become actions
 
-```text
-You: Preview sorting the inbox
-Jarvis: Would organize 3 files in inbox into Documents (2), Spreadsheets (1).
-You: Organize the inbox
-Jarvis: Would organize 3 files in inbox into Documents (2), Spreadsheets (1). Move these files? Please answer yes or no.
-You: yes
-Jarvis: Organized 3 files in inbox. Skipped 0.
+```mermaid
+flowchart LR
+    A[Voice via Whisper or typed request] --> B[Llama 3 returns a JSON decision]
+    B --> C[Validate action and configured alias]
+    C --> D{Approval required?}
+    D -->|Yes| E[Present plan and await approval]
+    D -->|No| F[Run the Python action]
+    E -->|Approved| F
+    E -->|Declined| G[Return result]
+    F --> G
+    G --> H[Workbench, terminal or Piper speech]
 ```
 
-## Run with local models on Windows
+- **Structured routing.** The model returns an action name and target alias. The executor resolves them against the actions and paths defined in code and `config.toml`.
+- **Inspect and approve.** A file sort snapshots its plan. A single-use approval applies only that plan. The workbench shows the chosen action, target, status, and timings.
+- **Local context.** Recent exchanges stay in memory. Screen and clipboard text go to a separate Llama 3 explanation request. The workbench has a loopback address and a per-session access key.
 
-Use 64-bit Python 3.11 or 3.12. Run the setup commands in PowerShell from the repository root.
+## Validate the project
+
+The automated tests cover the shared approval flow, destination collisions, invalid targets, local browser access, and repeated approvals. GitHub Actions runs them on Windows and Ubuntu.
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The [routing evaluation](evals/routing.json) scores 24 labeled prompts for an exact action and target match. It includes paraphrases, ambiguous aliases, quoted requests, and follow-ups. The command runs the router against the installed model and reports per-case results and median routing time.
+
+```sh
+python -m jarvis.evaluate --model llama3
+python -m jarvis.evaluate --model llama3 --json
+```
+
+## Run on Windows with local models
+
+Use 64-bit Python 3.11 or 3.12. In PowerShell, create a virtual environment and copy the sample configuration.
 
 ```powershell
 python -m venv .venv
@@ -42,42 +71,21 @@ python -m venv .venv
 Copy-Item config.example.toml config.toml
 ```
 
-Install Ollama for Windows, start it, and download Llama 3 once. For local-only operation after setup, set `disable_ollama_cloud` to `true` in `~/.ollama/server.json` and restart Ollama. [Ollama Windows setup](https://docs.ollama.com/windows), [Local-only settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+Install and start Ollama for Windows, then fetch Llama 3 once. For local-only operation after setup, set `disable_ollama_cloud` to `true` in `~/.ollama/server.json` and restart Ollama. [Ollama Windows setup](https://docs.ollama.com/windows) · [Local-only settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
 
 ```powershell
 ollama pull llama3
+.\.venv\Scripts\python.exe -m jarvis --app
 ```
 
-Start model-powered text chat and desktop automation with the following command.
+In `config.toml`, point `[folders]` aliases at folders you want to organize. Set each `[projects.<alias>]` to a working directory and command arguments. The sample config uses `inbox` and `site` folders alongside the configuration file. Install Tesseract with English language data and add `tesseract.exe` to `PATH` for screen OCR. [Tesseract setup](https://tesseract-ocr.github.io/tessdoc/Installation.html)
 
-```powershell
-.\.venv\Scripts\python.exe -m jarvis
-```
+### Hands-free voice mode
 
-For hands-free mode, download the Whisper model and the Piper voice referenced by `config.toml`. Start the app with `--voice`, allow it to calibrate the default microphone, then speak a request. Say `yes` to confirm a proposed file move or server launch. Say `quit` to exit.
+Download the Whisper model and Piper voice referenced by `config.toml`, then start the voice session. After microphone calibration, speak a request. Say `yes` or `no` when Jarvis prompts for approval and `quit` to exit.
 
 ```powershell
 .\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='Systran/faster-whisper-base.en', local_dir='models/whisper-base.en')"
 .\.venv\Scripts\python.exe -m piper.download_voices --data-dir models/piper en_US-lessac-medium
 .\.venv\Scripts\python.exe -m jarvis --voice
 ```
-
-Screen explanation uses Tesseract with English language data. Install Tesseract and put `tesseract.exe` on `PATH` to enable this action. [Tesseract installation](https://tesseract-ocr.github.io/tessdoc/Installation.html)
-
-## Configure folders and development projects
-
-In `config.toml`, set each `[folders]` alias to the directory you want Jarvis to organize. Set each `[projects.<alias>]` to a working directory and a list of command arguments. The example defines an `inbox` folder and a `site` project. Point those entries at existing directories or create `inbox` and `site` beside the config file to try them. Refer to those aliases in requests such as `Start the site server`. Relative paths are resolved from the config file's directory.
-
-Jarvis passes the model a list of aliases and validates the returned action before running it. Server commands come from the configuration file. Folder sorting applies only to top-level files, and development servers started by Jarvis are stopped when the session ends. Server output is logged in the session's temporary directory.
-
-## How a voice turn works
-
-```text
-Microphone -> Whisper transcription -> Llama 3 via Ollama
-                                           |
-                                    Validated action
-                                           |
-Speakers <- Piper speech synthesis <- Jarvis reply
-```
-
-Jarvis keeps recent conversation in memory. For screen and clipboard questions, the text is sent to the local model in a separate explanation request. Model weights and local configuration live outside the tracked project files.

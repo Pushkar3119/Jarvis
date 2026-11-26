@@ -13,6 +13,7 @@ from .demo import DemoDesktop, DemoModel, create_demo
 from .desktop import Desktop
 from .model import OllamaModel
 from .voice import Voice
+from .workbench import run_workbench
 
 
 def _session(assistant: Assistant, voice: Voice | None) -> None:
@@ -46,10 +47,13 @@ def _session(assistant: Assistant, voice: Voice | None) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m jarvis", description="Jarvis Local AI desktop assistant")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--demo", action="store_true", help="run the model-free text demo")
+    mode.add_argument("--demo", action="store_true", help="run the model-free demo")
     mode.add_argument("--voice", action="store_true", help="use Whisper input and Piper playback")
+    parser.add_argument("--app", action="store_true", help="open the local browser workbench")
     parser.add_argument("--config", type=Path, default=Path("config.toml"), help="path to the local TOML configuration")
     args = parser.parse_args()
+    if args.app and args.voice:
+        parser.error("Use --app for browser text input or --voice for hands-free terminal input.")
 
     try:
         with TemporaryDirectory(prefix="jarvis-") as session_dir:
@@ -65,7 +69,11 @@ def main() -> int:
             voice = Voice(settings) if args.voice else None
             servers = Servers(settings.projects, root)
             try:
-                _session(Assistant(model, desktop, settings, servers), voice)
+                assistant = Assistant(model, desktop, settings, servers)
+                if args.app:
+                    run_workbench(assistant, demo=args.demo, model_name="Demo router" if args.demo else settings.model)
+                else:
+                    _session(assistant, voice)
             finally:
                 servers.close()
     except (EOFError, KeyboardInterrupt):
