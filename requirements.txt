@@ -1,0 +1,5 @@
+faster-whisper>=1.2,<2
+piper-tts>=1.4,<2
+SpeechRecognition[audio]>=3.14,<4
+Pillow>=11,<13
+psutil>=6,<8
