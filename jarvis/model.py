@@ -40,6 +40,25 @@ class Action(StrEnum):
     YOUTUBE_CHANNEL = "youtube_channel"
     YOUTUBE_VIDEO = "youtube_video"
     YOUTUBE_RESULT = "youtube_result"
+    SHOW_TARGETS = "show_targets"
+    POINTER = "pointer"
+    SCROLL = "scroll"
+    PRESS_KEY = "press_key"
+    TYPE_TEXT = "type_text"
+    SELECT_SENTENCE = "select_sentence"
+    DICTATION = "dictation"
+    CANCEL = "cancel"
+    BROWSER = "browser_control"
+    FILL_CONTACT = "fill_contact"
+    FIND_FILE = "find_file"
+    PICK_FILE = "pick_file"
+    RENAME_FILE = "rename_file"
+    MOVE_FILE = "move_file"
+    COPY_FILE = "copy_file"
+    UNDO_FILE = "undo_file"
+    SNAP_WINDOW = "snap_window"
+    ARRANGE_WINDOWS = "arrange_windows"
+    AUDIO_OUTPUT = "audio_output"
 
 
 @dataclass(frozen=True)
@@ -48,6 +67,7 @@ class Decision:
     target: str = ""
     message: str = ""
     value: int | None = None
+    detail: str = ""
 
 
 Message = dict[str, str]

@@ -8,6 +8,11 @@ from pathlib import Path
 from . import JarvisError
 
 
+CONTACT_FIELDS = frozenset({
+    "name", "first-name", "last-name", "email", "phone", "address", "city", "state", "postal-code", "country",
+})
+
+
 @dataclass(frozen=True)
 class Project:
     directory: Path
@@ -23,6 +28,8 @@ class Settings:
     folders: dict[str, Path] = field(default_factory=dict)
     projects: dict[str, Project] = field(default_factory=dict)
     shortcuts: dict[str, Path] = field(default_factory=dict)
+    wake_word: str = ""
+    contact: dict[str, str] = field(default_factory=dict)
 
 
 def _table(value: object, name: str) -> dict:
@@ -60,6 +67,13 @@ def load_settings(file: Path) -> Settings:
 
     base = file.resolve().parent
     voice = _table(data.get("voice", {}), "voice")
+    wake_word = voice.get("wake_word", "")
+    if not isinstance(wake_word, str) or len(wake_word) > 60:
+        raise JarvisError("voice.wake_word must be a spoken phrase of at most 60 characters.")
+    contact = _table(data.get("contact", {}), "contact")
+    if contact.keys() - CONTACT_FIELDS:
+        raise JarvisError("Unknown [contact] field. See config.example.toml for supported fields.")
+    contact = {key: _string(value, f"contact.{key}") for key, value in contact.items()}
     folders = {
         name: _path(value, f"folders.{name}", base)
         for name, value in _aliases(data.get("folders", {}), "folders").items()
@@ -87,4 +101,6 @@ def load_settings(file: Path) -> Settings:
         folders=folders,
         projects=projects,
         shortcuts=shortcuts,
+        wake_word=wake_word.strip(),
+        contact=contact,
     )

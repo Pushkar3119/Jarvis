@@ -37,6 +37,26 @@ The workbench opens in your default browser. The demo uses sample desktop data a
 
 Say “What can you do?” for a spoken list. Voice recognition and desktop command handling run locally. Web searches and YouTube use your internet connection.
 
+## Navigate apps, type, and manage files
+
+| Say | What happens |
+| --- | --- |
+| “Show numbers,” then “Click seven” | Labels visible accessible controls in the foreground Windows app. Say “Show grid” for sixteen numbered screen positions, or “Drag four to eight” to drag between them. |
+| “Scroll down two pages” or “Press Control plus S” | Sends scrolling or a keyboard shortcut to the foreground app. |
+| “Type Project Update” or “Start dictation” | Enters text into the focused field. While dictating, say “New paragraph,” “Comma,” or “Stop dictation.” |
+| “Select the last sentence” or “Replace the heading with Project Update” | Selects the sentence before the caret or replaces the first line in a focused text editor. “Replace selected text with…” edits the current selection. |
+| “Switch to the second tab” or “Find deadline on this page” | Controls the foreground Windows browser. Say “Next tab,” “Close tab,” “Reopen the last tab,” or “Go back a page” for common navigation. |
+| “Fill in my saved contact details and read them back” | Previews which accessible fields will be filled, writes the values you approve, and reads them back. “Type my email address” enters one saved value into the focused field. |
+| “Find the PDF I downloaded yesterday” | Searches known Windows folders and `[folders]` locations. Say “Open file result two,” “Rename it to Internship Form,” or “Move it to Documents.” |
+| “Undo the last file move” | Restores the last move, rename, or inbox sort from this session. Files with changed contents or occupied destinations are skipped. |
+| “Put Chrome on the left and VS Code on the right” | Arranges two open windows side by side. “Put Chrome on the left” moves one window. |
+| “List audio outputs,” then “Switch audio to headphones” | Lists connected playback devices and changes the default Windows output. |
+| “Hey Jarvis, show numbers” or “Cancel” | Starts a request with the configured wake phrase. Cancel dismisses the screen selection, exits dictation, or declines a pending approval. |
+
+Use `wake_word = "Hey Jarvis"` in `[voice]` to require a wake phrase. Say the command in the same utterance or immediately after the phrase. Approval replies, dictation, and the next command after a numbered overlay or file search can follow without the wake phrase. Set the value to `""` for continuous command listening.
+
+Add the contact values you want to use in `[contact]` in your local `config.toml`. Jarvis fills recognized editable fields in the foreground app after approval. Use a separate spoken click to submit a form. Screen-label coverage depends on the controls the app exposes to Windows. The numbered grid is available for screen positions across apps.
+
 ## Desktop context and project tools
 
 | Ask Jarvis | What happens in local mode |
@@ -71,7 +91,7 @@ flowchart LR
 
 ## Validate the project
 
-The automated tests cover the shared approval flow, destination collisions, invalid targets, local browser access, and repeated approvals. GitHub Actions runs them on Windows and Ubuntu.
+The automated tests cover approval, destination collisions and undo, wake-word handling, desktop command parsing, and local browser access. GitHub Actions runs them on Windows and Ubuntu.
 
 ```sh
 python -m unittest discover -s tests -v

@@ -4,15 +4,12 @@ import re
 from collections.abc import Iterable
 
 from . import JarvisError
+from .advanced_requests import advanced_request
 from .model import Action, Decision
+from .spoken import spoken_number
 
 
-_SMALL = dict(zip(
-    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
-    "fifteen sixteen seventeen eighteen nineteen".split(), range(20),
-))
-_TENS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
-_LEVELS = {**_SMALL, **_TENS, "hundred": 100, "one hundred": 100, "half": 50, "max": 100, "maximum": 100}
+_LEVELS = {"half": 50, "max": 100, "maximum": 100}
 _UP = r"increase|raise|boost|brighten|up|louder|brighter"
 _DOWN = r"decrease|reduce|lower|dim|down|quieter|dimmer"
 _YT = r"you\s*tube"
@@ -22,17 +19,8 @@ _SERVER = re.compile(r"\b(?:development|dev|demo|local) server\b|\bserver\s*$", 
 
 def _percent(text: str) -> int:
     value = re.sub(r"\s*(?:%|per\s*cent|percentage points?|points?)$", "", text.strip().casefold())
-    value = " ".join(re.sub(r"(?<=[a-z])-(?=[a-z])", " ", value).split())
-    if re.fullmatch(r"\d{1,3}(?:\.0+)?", value):
-        number = int(value.split(".")[0])
-    elif value in _LEVELS:
-        number = _LEVELS[value]
-    else:
-        parts = value.split()
-        if len(parts) != 2 or parts[0] not in _TENS or not 0 < _SMALL.get(parts[1], 0) < 10:
-            raise JarvisError("Say a percentage from zero to one hundred.")
-        number = _TENS[parts[0]] + _SMALL[parts[1]]
-    if not 0 <= number <= 100:
+    number = _LEVELS.get(value, spoken_number(value))
+    if number is None or not 0 <= number <= 100:
         raise JarvisError("Say a percentage from zero to one hundred.")
     return number
 
@@ -89,22 +77,28 @@ def _destination(text: str) -> str:
 
 def control_request(request: str, projects: Iterable[str] = ()) -> Decision | None:
     """Return a typed action for a clear desktop request, keeping names verbatim."""
-    text = request.strip().rstrip(".!?").strip().replace("\u2019", "'")
-    text = re.sub(r"^(?:hey\s+)?jarvis[\s,:]+", "", text, flags=re.IGNORECASE)
+    text = request.strip()
+    text = re.sub(r"^(?:hey[ ,]+)?jarvis[\s,:]+", "", text, flags=re.IGNORECASE)
     text = _POLITE.sub("", text)
-    text = re.sub(r"[ ,]+please$", "", text, flags=re.IGNORECASE)
-    words = text.casefold()
+    if not re.match(r"(?:type|enter|replace)\b", text, re.IGNORECASE):
+        text = re.sub(r"[ ,]+please([.!?]*)$", r"\1", text.replace("\u2019", "'"), flags=re.IGNORECASE)
+    words = text.rstrip(" .!?").casefold()
     if not words:
         return None
     if re.match(r"^(?:do not|don't|never)\b", words):
         return Decision(Action.REPLY, message="Okay.")
 
+    if decision := advanced_request(text):
+        return decision
+    text = text.rstrip(" .!?")
+
     if re.fullmatch(r"(?:what can you do|what are your features|show (?:your )?(?:commands|features)|help)", words):
         return Decision(Action.REPLY, message=(
             "I can open, focus, minimize and close apps. I can open files and websites, find YouTube videos and "
             "channels, control playback, adjust volume and brightness, check the battery, take screenshots, "
-            "read desktop text, organize folders, "
-            "check CPU and RAM, and manage configured development servers."
+            "read desktop text, organize folders, check CPU and RAM, and manage configured development servers. "
+            "I can number and click screen controls, type dictation, fill saved contact details, search and move files, "
+            "switch browser tabs, arrange windows, and change the audio output."
         ))
 
     if re.fullmatch(r"(?:open|follow) (?:the |my )?(?:clipboard link|link (?:from|in|on) (?:my |the )?clipboard|link i (?:just )?copied)", words):
@@ -145,7 +139,7 @@ def control_request(request: str, projects: Iterable[str] = ()) -> Decision | No
         words = text.casefold()
     targets = (
         (rf"(?:search|find) (?:on )?{_YT}(?: for)? (.+)", Action.YOUTUBE_SEARCH),
-        (rf"(?:search|look) for (.+) on {_YT}", Action.YOUTUBE_SEARCH),
+        (rf"(?:search for|look for|find) (.+) on {_YT}", Action.YOUTUBE_SEARCH),
         (rf"(?:open|go to|show) (?:the )?(?:{_YT} )?channel (.+?)(?: on {_YT})?", Action.YOUTUBE_CHANNEL),
         (rf"(?:open|go to|show) (.+?) (?:channel(?: on {_YT})?|{_YT} channel)", Action.YOUTUBE_CHANNEL),
         (rf"(?:open|play|watch|find) (?:the |a )?(?:{_YT} )?video (?:called )?(.+?)(?: on {_YT})?", Action.YOUTUBE_VIDEO),

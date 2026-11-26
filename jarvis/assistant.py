@@ -9,13 +9,14 @@ from time import perf_counter
 from typing import Literal
 
 from . import JarvisError
-from .automation import Servers, apply_sort, plan_sort
+from .automation import Servers, plan_sort
 from .config import Settings
 from .controls import CONTROL_ACTIONS
 from .desktop import Desktop
 from .desktop_requests import control_request
 from .links import http_url
 from .model import Action, Decision, Message, Model
+from .plans import Proposal
 
 
 @dataclass(frozen=True)
@@ -31,18 +32,10 @@ class Turn:
 
 
 @dataclass(frozen=True)
-class _Proposal:
-    prompt: str
-    perform: Callable[[], str]
-    declined_message: str
-    moves: tuple[tuple[str, str], ...] = ()
-
-
-@dataclass(frozen=True)
 class _PendingTurn:
     request: str
     result: Turn
-    proposal: _Proposal
+    proposal: Proposal
 
 
 def _elapsed_ms(start: float) -> float:
@@ -50,28 +43,38 @@ def _elapsed_ms(start: float) -> float:
 
 
 _ACTION_ERRORS = (JarvisError, OSError, subprocess.SubprocessError)
+try:
+    from pywintypes import error as _WindowsError
+except ImportError:
+    pass
+else:
+    _ACTION_ERRORS += (_WindowsError,)
 
 
 class Assistant:
-    def __init__(self, model: Model, desktop: Desktop, settings: Settings, servers: Servers):
+    def __init__(self, model: Model, desktop: Desktop, settings: Settings, servers: Servers, *, voice_enabled: bool = False):
         self.model = model
         self.desktop = desktop
         self.controls = desktop.make_controls(settings)
         self.folders = settings.folders
         self.servers = servers
+        self.voice_enabled = voice_enabled
         self.history: deque[Message] = deque(maxlen=12)
         self._pending: _PendingTurn | None = None
 
     def respond(self, request: str, confirm: Callable[[str], bool]) -> str:
+        return self.respond_turn(request, confirm).message
+
+    def respond_turn(self, request: str, confirm: Callable[[str], bool]) -> Turn:
         result = self.begin(request)
         if result.approval_id is None:
-            return result.message
+            return result
         try:
             approved = confirm(result.message)
         except (EOFError, KeyboardInterrupt):
             self._pending = None
             raise
-        return self.confirm(result.approval_id, approved).message
+        return self.confirm(result.approval_id, approved)
 
     @property
     def pending(self) -> Turn | None:
@@ -95,7 +98,7 @@ class Assistant:
             return self._finish(request, replace(
                 receipt, message=str(error), status="error", action_ms=_elapsed_ms(action_started),
             ))
-        if isinstance(outcome, _Proposal):
+        if isinstance(outcome, Proposal):
             result = replace(
                 receipt, message=outcome.prompt, status="awaiting_approval",
                 approval_id=token_urlsafe(16), moves=outcome.moves,
@@ -132,13 +135,21 @@ class Assistant:
         ))
         return result
 
-    def _dispatch(self, decision: Decision, request: str) -> str | _Proposal:
+    def shutdown(self) -> None:
+        self.controls.shutdown()
+
+    def dictate(self, text: str) -> str:
+        return self.controls.execute(Decision(Action.TYPE_TEXT, text, detail="dictate"))
+
+    def _dispatch(self, decision: Decision, request: str) -> str | Proposal:
         action, target = decision.action, decision.target
         if action is Action.REPLY:
             return decision.message
+        if action is Action.DICTATION and not self.voice_enabled:
+            return "Start Jarvis in voice mode to use hands-free dictation."
         if action is Action.CLOSE_APP:
             prompt, perform = self.controls.close_plan(target)
-            return _Proposal(prompt, perform, f"Kept {target} open.")
+            return Proposal(prompt, perform, f"Kept {target} open.")
         if action is Action.OPEN_CLIPBOARD_LINK:
             url = http_url(self.desktop.clipboard_text(), allow_domain=False)
             if url is None:
@@ -164,9 +175,9 @@ class Assistant:
             plan = plan_sort(target, self.folders[target])
             if action is Action.PREVIEW_SORT or not plan.moves:
                 return plan.describe()
-            return _Proposal(
+            return Proposal(
                 plan.describe() + " Move these files?",
-                lambda: apply_sort(plan),
+                lambda: self.controls.files.organize(plan),
                 "Folder sort canceled.",
                 tuple((move.source.name, move.destination.parent.name) for move in plan.moves[:12]),
             )
@@ -177,7 +188,7 @@ class Assistant:
                 raise JarvisError(f"Choose a configured project. Available projects: {choices}.")
             if action is Action.STOP_SERVER:
                 return self.servers.stop(target)
-            return _Proposal(
+            return Proposal(
                 f"Start the {target} development server?",
                 lambda: self.servers.start(target),
                 "Server start canceled.",

@@ -14,8 +14,11 @@ from uuid import UUID, uuid4
 
 from . import JarvisError
 from .config import Settings
+from .file_work import FILE_ACTIONS, FileWork
+from .interaction import INTERACTION_ACTIONS, WindowsInteraction
 from .links import YOUTUBE, http_url, open_web, search_web, youtube_destination, youtube_result
 from .model import Action, Decision
+from .plans import Proposal
 
 
 _FOLDER_IDS = {
@@ -70,7 +73,8 @@ _WINDOW_ACTIONS = (Action.FOCUS_APP, Action.MINIMIZE_APP)
 CONTROL_ACTIONS = frozenset({
     Action.OPEN_TARGET, Action.OPEN_CLIPBOARD_LINK, Action.FOCUS_APP, Action.MINIMIZE_APP, Action.CLOSE_APP,
     Action.VOLUME, Action.BRIGHTNESS, Action.MEDIA, Action.BATTERY, Action.SCREENSHOT, Action.WEB_SEARCH,
-    Action.YOUTUBE_RESULT, *_YOUTUBE_ACTIONS,
+    Action.YOUTUBE_RESULT, Action.SNAP_WINDOW, Action.ARRANGE_WINDOWS, Action.AUDIO_OUTPUT,
+    *_YOUTUBE_ACTIONS, *FILE_ACTIONS, *INTERACTION_ACTIONS,
 })
 
 
@@ -173,12 +177,30 @@ class WindowsControls:
         }
         self._installed: dict[str, tuple[str, str]] | None = None
         self.youtube_query = ""
+        self.interaction = WindowsInteraction(settings.contact)
+        self.files = FileWork(
+            settings.folders, lambda: {name: _known_folder(name) for name in _FOLDER_IDS}, self._open_path,
+        )
 
-    def execute(self, decision: Decision) -> str:
+    def shutdown(self) -> None:
+        self.interaction.cancel()
+
+    def execute(self, decision: Decision) -> str | Proposal:
         action, target = decision.action, decision.target
+        if action in INTERACTION_ACTIONS:
+            return self.interaction.execute(decision)
+        if action in FILE_ACTIONS:
+            return self.files.execute(decision)
+        if action in (Action.SNAP_WINDOW, Action.ARRANGE_WINDOWS):
+            self.interaction.dismiss()
+            return self.arrange(decision)
+        if action is Action.AUDIO_OUTPUT:
+            return self.audio_output(target)
         if action in (Action.OPEN_TARGET, Action.OPEN_CLIPBOARD_LINK):
+            self.interaction.dismiss()
             return self.open_target(target)
         if action in _WINDOW_ACTIONS:
+            self.interaction.dismiss()
             return self.change_window(action, target)
         if action is Action.VOLUME:
             return self.volume(target, decision.value)
@@ -346,6 +368,70 @@ class WindowsControls:
         return f"Switched to {target}."
 
     @staticmethod
+    def arrange(decision: Decision) -> str:
+        import win32api
+        import win32con
+        import win32gui
+
+        first = _matching_windows(decision.target)[0]
+        windows = [(first.handle, decision.detail)]
+        if decision.action is Action.ARRANGE_WINDOWS:
+            second = _matching_windows(decision.detail)[0]
+            if first.handle == second.handle:
+                raise JarvisError("Choose two different app windows.")
+            windows = [(first.handle, "left"), (second.handle, "right")]
+        monitor = win32api.MonitorFromWindow(first.handle, win32con.MONITOR_DEFAULTTONEAREST)
+        left, top, right, bottom = win32api.GetMonitorInfo(monitor)["Work"]
+        middle = (left + right) // 2
+        for handle, side in windows:
+            if not win32gui.IsWindow(handle):
+                raise JarvisError("An app window closed before it could be positioned.")
+            if win32gui.GetWindowPlacement(handle)[1] in (win32con.SW_SHOWMINIMIZED, win32con.SW_SHOWMAXIMIZED):
+                win32gui.ShowWindow(handle, win32con.SW_RESTORE)
+            x, width = (left, middle - left) if side == "left" else (middle, right - middle)
+            win32gui.SetWindowPos(
+                handle, 0, x, top, width, bottom - top, win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE,
+            )
+        if decision.action is Action.ARRANGE_WINDOWS:
+            return f"Placed {decision.target} on the left and {decision.detail} on the right."
+        return f"Placed {decision.target} on the {decision.detail}."
+
+    @staticmethod
+    def audio_output(target: str) -> str:
+        try:
+            from comtypes import COMError, CoInitialize, CoUninitialize
+            from pycaw.constants import DEVICE_STATE, EDataFlow, ERole
+            from pycaw.pycaw import AudioUtilities
+        except ImportError as error:
+            raise JarvisError("Install the Windows audio dependencies from requirements.txt.") from error
+
+        CoInitialize()
+        try:
+            devices = AudioUtilities.GetAllDevices(EDataFlow.eRender.value, DEVICE_STATE.ACTIVE.value)
+            if not devices:
+                raise JarvisError("Windows did not report a connected audio output.")
+            current = AudioUtilities.GetSpeakers().id
+            if target == "list":
+                names = ", ".join(device.FriendlyName + (" (default)" if device.id == current else "") for device in devices)
+                return f"Audio outputs are {names}."
+            name = _name(target)
+            exact = [device for device in devices if _name(device.FriendlyName) == name]
+            name = re.sub(r"^(?:my|the) ", "", name)
+            matches = exact or [device for device in devices if name and name in _name(device.FriendlyName)]
+            if len(matches) != 1:
+                names = ", ".join(device.FriendlyName for device in devices)
+                raise JarvisError(f"Name one of these audio outputs. {names}.")
+            chosen = matches[0]
+            AudioUtilities.SetDefaultDevice(chosen.id, [ERole.eConsole, ERole.eMultimedia])
+            if AudioUtilities.GetSpeakers().id != chosen.id:
+                raise JarvisError("Windows did not switch the default audio output.")
+            return f"Default audio output is now {chosen.FriendlyName}."
+        except (COMError, OSError) as error:
+            raise JarvisError("Windows could not access the default audio output.") from error
+        finally:
+            CoUninitialize()
+
+    @staticmethod
     def volume(mode: str, value: int | None) -> str:
         try:
             from comtypes import CoInitialize, CoUninitialize
@@ -450,14 +536,37 @@ class WindowsControls:
 
 
 class DemoControls:
-    def __init__(self):
+    def __init__(self, settings: Settings):
         self.volume = 50
         self.brightness = 65
         self.muted = False
         self.youtube_query = ""
+        self.files = FileWork(settings.folders, lambda: {}, lambda path: f"Demo opened {path.name}.")
 
-    def execute(self, decision: Decision) -> str:
+    def shutdown(self) -> None:
+        pass
+
+    def execute(self, decision: Decision) -> str | Proposal:
         action, target = decision.action, decision.target
+        if action in FILE_ACTIONS:
+            return self.files.execute(decision)
+        if action is Action.FILL_CONTACT:
+            return Proposal("Fill the example contact fields?", lambda: "Demo filled the example contact fields.", "Canceled filling the form.")
+        if action in INTERACTION_ACTIONS:
+            reports = {
+                Action.SHOW_TARGETS: "Demo displayed numbered screen targets.", Action.POINTER: "Demo selected the requested target.",
+                Action.SCROLL: f"Demo scrolled {target}.", Action.PRESS_KEY: f"Demo pressed {target}.",
+                Action.TYPE_TEXT: "Demo typed into the focused field.", Action.SELECT_SENTENCE: "Demo selected the last sentence.",
+                Action.DICTATION: "Hands-free dictation is available in voice mode.", Action.CANCEL: "Canceled the demo screen action.",
+                Action.BROWSER: "Demo sent the browser command.",
+            }
+            return reports[action]
+        if action is Action.AUDIO_OUTPUT:
+            return "Demo audio outputs are Speakers and Headphones." if target == "list" else f"Demo switched audio to {target}."
+        if action is Action.SNAP_WINDOW:
+            return f"Demo placed {target} on the {decision.detail}."
+        if action is Action.ARRANGE_WINDOWS:
+            return f"Demo placed {target} on the left and {decision.detail} on the right."
         if action is Action.VOLUME:
             if target in ("mute", "unmute"):
                 self.muted = target == "mute"

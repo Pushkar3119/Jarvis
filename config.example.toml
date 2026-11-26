@@ -3,6 +3,20 @@ model = "llama3"
 [voice]
 whisper_model = "models/whisper-base.en"
 piper_model = "models/piper/en_US-lessac-medium.onnx"
+wake_word = "Hey Jarvis"
+
+[contact]
+# Add the values you want to use when you say "Fill in my saved contact details".
+# name = "Example Person"
+# first-name = "Example"
+# last-name = "Person"
+# email = "person@example.com"
+# phone = "555-0100"
+# address = "123 Sample Street"
+# city = "Sample City"
+# state = "Sample State"
+# postal-code = "123456"
+# country = "Example Country"
 
 [folders]
 inbox = "./inbox"

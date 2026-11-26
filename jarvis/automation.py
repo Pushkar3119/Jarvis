@@ -103,7 +103,7 @@ def _move_file(source: Path, destination: Path) -> None:
         raise
 
 
-def apply_sort(plan: SortPlan) -> str:
+def apply_sort(plan: SortPlan, completed: list[FileMove] | None = None) -> str:
     if not plan.root.is_dir() or plan.root.resolve() != plan.root:
         raise JarvisError(f"The configured folder {plan.name!r} changed before sorting.")
     moved = 0
@@ -115,6 +115,8 @@ def apply_sort(plan: SortPlan) -> str:
             if _category_is_available(move.destination.parent):
                 _move_file(move.source, move.destination)
                 moved += 1
+                if completed is not None:
+                    completed.append(move)
         except OSError:
             # A file can disappear, become locked or collide after the preview.
             continue

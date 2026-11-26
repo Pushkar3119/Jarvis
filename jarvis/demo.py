@@ -14,7 +14,7 @@ from .model import Action, Decision, Message
 
 class DemoDesktop(Desktop):
     def make_controls(self, settings: Settings) -> DemoControls:
-        return DemoControls()
+        return DemoControls(settings)
 
     def system_status(self) -> str:
         return "Sample metrics show 18% CPU usage and 5.2 of 16.0 GiB RAM in use."
