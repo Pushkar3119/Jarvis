@@ -31,8 +31,8 @@ The workbench opens in your default browser. The demo uses sample screen, clipbo
 
 ```mermaid
 flowchart LR
-    A[Voice via Whisper or typed request] --> B[Llama 3 returns a JSON decision]
-    B --> C[Validate action and configured alias]
+    A[Voice via Whisper or typed request] --> B[Llama 3 selects an action]
+    B --> C[Resolve a configured target from the conversation]
     C --> D{Approval required?}
     D -->|Yes| E[Present plan and await approval]
     D -->|No| F[Run the Python action]
@@ -42,7 +42,7 @@ flowchart LR
     G --> H[Workbench, terminal or Piper speech]
 ```
 
-- **Structured routing.** The model returns an action name and target alias. The executor resolves them against the actions and paths defined in code and `config.toml`.
+- **Structured routing.** Jarvis narrows the allowed actions to the current request and validates the model's response. It resolves folder and project aliases from the user's request or a clear follow-up, and asks for clarification when needed.
 - **Inspect and approve.** A file sort snapshots its plan. A single-use approval applies only that plan. The workbench shows the chosen action, target, status, and timings.
 - **Local context.** Recent exchanges stay in memory. Screen and clipboard text go to a separate Llama 3 explanation request. The workbench has a loopback address and a per-session access key.
 
@@ -61,24 +61,31 @@ python -m jarvis.evaluate --model llama3
 python -m jarvis.evaluate --model llama3 --json
 ```
 
+In a Windows run with Ollama 0.40.18, `llama3.2:1b-instruct-q4_K_M` matched 24 of 24 routing cases. The live workflow also checked CPU and RAM, moved files after approval, and started and stopped a loopback server. A generated recording exercised the Whisper-to-Piper voice path.
+
 ## Run on Windows with local models
 
-Use 64-bit Python 3.11 or 3.12. In PowerShell, create a virtual environment and copy the sample configuration.
+Use 64-bit Python 3.11 or 3.12. In PowerShell, set up the Python dependencies and copy the sample configuration. The sample uses an `inbox` folder for sorting and a `site` folder for the dev server.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item config.example.toml config.toml
+New-Item -ItemType Directory -Path inbox, site -Force | Out-Null
 ```
 
-Install and start Ollama for Windows, then fetch Llama 3 once. For local-only operation after setup, set `disable_ollama_cloud` to `true` in `~/.ollama/server.json` and restart Ollama. [Ollama Windows setup](https://docs.ollama.com/windows) · [Local-only settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+Install and start Ollama for Windows, then pull the model named in `config.toml`. The example uses `llama3`. For local-only operation after setup, set `disable_ollama_cloud` to `true` in `~/.ollama/server.json` and restart Ollama. [Ollama Windows setup](https://docs.ollama.com/windows) · [Local-only settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
 
 ```powershell
 ollama pull llama3
 .\.venv\Scripts\python.exe -m jarvis --app
 ```
 
-In `config.toml`, point `[folders]` aliases at folders you want to organize. Set each `[projects.<alias>]` to a working directory and command arguments. The sample config uses `inbox` and `site` folders alongside the configuration file. Install Tesseract with English language data and add `tesseract.exe` to `PATH` for screen OCR. [Tesseract setup](https://tesseract-ocr.github.io/tessdoc/Installation.html)
+For a smaller download, run `ollama pull llama3.2:1b-instruct-q4_K_M` and set `model = "llama3.2:1b-instruct-q4_K_M"` in `config.toml` before launching Jarvis. [Llama 3.2 model details](https://ollama.com/library/llama3.2:1b-instruct-q4_K_M)
+
+Start by asking **Check CPU and RAM** for live readings. Add a sample file to `inbox`, then try **Organize files** and review the plan before approving. For your own folders and development projects, edit the corresponding `[folders]` and `[projects.<alias>]` entries in `config.toml`.
+
+Local mode reads text from the Windows clipboard. For screen explanations, install Tesseract with English language data and add `tesseract.exe` to `PATH`. [Tesseract setup](https://tesseract-ocr.github.io/tessdoc/Installation.html)
 
 ### Hands-free voice mode
 
