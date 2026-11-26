@@ -134,10 +134,24 @@ Local mode reads text from the Windows clipboard. For screen explanations, insta
 
 ### Hands-free voice mode
 
-Download the Whisper model and Piper voice referenced by `config.toml`, then start the voice session. After microphone calibration, speak a request. Say `yes` or `no` when Jarvis prompts for approval and `quit` to exit.
+Download the Whisper model and Piper voice referenced by `config.toml`, then start the voice session. The example uses Whisper Small English for local speech recognition. [Whisper model files](https://huggingface.co/Systran/faster-whisper-small.en)
 
 ```powershell
-.\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='Systran/faster-whisper-base.en', local_dir='models/whisper-base.en')"
+.\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='Systran/faster-whisper-small.en', local_dir='models/whisper-small.en')"
 .\.venv\Scripts\python.exe -m piper.download_voices --data-dir models/piper en_US-lessac-medium
 .\.venv\Scripts\python.exe -m jarvis --voice
 ```
+
+Say **“Hey Jarvis”** and wait for **“I'm listening”**, then speak your command. You can also say **“Hey Jarvis, open Chrome”** in one utterance. Say `yes` or `no` for approvals. Set a custom phrase with `wake_word` in `[voice]`, or set it to `""` for direct commands.
+
+### Start listening after Windows sign-in
+
+Run this once to add Jarvis Voice to your Windows Startup folder. Jarvis listens in the background after you sign in. The microphone audio is processed on your laptop.
+
+```powershell
+.\.venv\Scripts\python.exe -m jarvis --install-startup
+```
+
+Use `python -m jarvis --voice-status` in the same environment to see the listener state, selected input, and whether it recently heard audio or the wake phrase. If Windows loses the microphone after sleep or disconnection, Jarvis retries. Set `microphone` in `[voice]` to part of another Windows input device's name to choose it explicitly.
+
+Say **“Hey Jarvis, stop listening”** or run `python -m jarvis --stop-voice` to stop the current session. Run `python -m jarvis --remove-startup` to remove the sign-in shortcut.

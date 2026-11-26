@@ -1,9 +1,10 @@
 model = "llama3"
 
 [voice]
-whisper_model = "models/whisper-base.en"
+whisper_model = "models/whisper-small.en"
 piper_model = "models/piper/en_US-lessac-medium.onnx"
 wake_word = "Hey Jarvis"
+microphone = "" # Use the default Windows input device, or enter part of its name.
 
 [contact]
 # Add the values you want to use when you say "Fill in my saved contact details".

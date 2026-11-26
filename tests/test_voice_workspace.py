@@ -14,6 +14,7 @@ from jarvis.config import load_settings
 from jarvis.demo import DemoDesktop, DemoModel, create_demo
 from jarvis.desktop_requests import control_request
 from jarvis.model import Action
+from jarvis.voice import MicrophoneUnavailable
 from jarvis.wake import WakeGate
 
 
@@ -139,3 +140,17 @@ class WorkspaceTurnTest(unittest.TestCase):
         self.assertEqual([call.args[0] for call in dictate.call_args_list], ["Hello {world}.", "\n"])
         self.assertIn("Kept Notepad open.", output.getvalue())
         self.assertNotIn("Open Chrome", output.getvalue())
+
+    def test_background_listener_acknowledges_the_wake_phrase_and_recovers_from_mic_loss(self):
+        voice = Mock()
+        voice.listen.side_effect = [
+            MicrophoneUnavailable("Input was unplugged."), "Hey, Jarvis.", "Open Notepad", "Hey Jarvis quit.",
+        ]
+        runtime = Mock(background=True, status={})
+        runtime.should_stop.return_value = False
+        with patch("jarvis.__main__.sleep"), redirect_stdout(io.StringIO()) as output:
+            with self.assertRaises(EOFError):
+                _session(self.assistant, voice, "Hey Jarvis", runtime)
+        runtime.update.assert_any_call(state="microphone unavailable", problem="Input was unplugged.")
+        self.assertEqual(voice.speak.call_args_list[0].args, ("I'm listening.",))
+        self.assertIn("Open Notepad", output.getvalue())
