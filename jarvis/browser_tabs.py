@@ -18,39 +18,47 @@ _ADDRESS_LABELS = {"address and search bar", "address and search", "address bar"
 
 def focus_window(handle: int) -> None:
     import pywintypes
-    import win32api
     import win32con
     import win32gui
-    import win32process
 
-    if win32gui.GetForegroundWindow() == handle:
+    def activate(candidate: int) -> bool:
+        try:
+            win32gui.SetForegroundWindow(candidate)
+        except pywintypes.error:
+            return False
+        for _ in range(4):
+            if win32gui.GetForegroundWindow() == candidate:
+                return True
+            sleep(0.03)
+        return False
+
+    original = win32gui.GetForegroundWindow()
+    if original == handle:
         return
+    if not win32gui.IsWindow(handle):
+        raise JarvisError("The target window closed before I could switch to it.")
     if win32gui.IsIconic(handle):
         win32gui.ShowWindow(handle, win32con.SW_RESTORE)
-    try:
-        win32gui.SetForegroundWindow(handle)
-    except pywintypes.error:
+    if activate(handle):
+        return
+    # A spoken switch can use the same Windows focus shortcuts as a keyboard switch.
+    send_key("alt")
+    if activate(handle):
+        return
+    visited = {win32gui.GetForegroundWindow()}
+    for _ in range(12):
+        send_key("alt escape")
+        sleep(0.12)
         foreground = win32gui.GetForegroundWindow()
-        if foreground:
-            current = win32api.GetCurrentThreadId()
-            thread, _ = win32process.GetWindowThreadProcessId(foreground)
-            win32gui.PeekMessage(0, 0, 0, win32con.PM_NOREMOVE)
-            if current != thread:
-                try:
-                    win32process.AttachThreadInput(current, thread, True)
-                except pywintypes.error:
-                    pass
-                else:
-                    try:
-                        win32gui.SetForegroundWindow(handle)
-                    except pywintypes.error:
-                        pass
-                    finally:
-                        win32process.AttachThreadInput(current, thread, False)
-    for _ in range(10):
-        if win32gui.GetForegroundWindow() == handle:
+        if foreground == handle:
             return
-        sleep(0.04)
+        if foreground in visited:
+            break
+        visited.add(foreground)
+    if original and win32gui.IsWindow(original):
+        activate(original)
+    if win32gui.GetForegroundWindow() == handle:
+        return
     raise JarvisError("Windows kept another window in front. Bring the target app forward and try again.")
 
 
@@ -150,25 +158,52 @@ def _find_by_host(auto, tabs: list[_Tab], target: str) -> _Tab | None:
     app = web_app(target)
     if app is None or not 1 <= len(tabs) <= 20:
         return None
-    originals = [tab for tab in tabs if tab.selected]
     matches = []
-    try:
-        for tab in tabs:
-            _select(tab)
-            if _address_host(auto, tab.window) == app_host(app):
-                matches.append(tab)
-    finally:
-        for tab in originals:
-            _select(tab)
+    for window in dict.fromkeys(tab.window for tab in tabs):
+        focus_window(window)
+        current_tabs = _window_tabs(auto, window)
+        original = next((tab for tab in current_tabs if tab.selected), None)
+        if original is None:
+            continue
+        try:
+            for tab in current_tabs:
+                _select(tab)
+                if _address_host(auto, window) == app_host(app):
+                    matches.append(tab)
+        finally:
+            _select(original)
     if len(matches) > 1:
         raise JarvisError(f"I found several {target} tabs. Say the tab number or part of its title.")
     return matches[0] if matches else None
+
+
+def _keyboard_tab(decision: Decision, handle: int) -> str:
+    import win32gui
+
+    mode = decision.target
+    if mode in {"next", "previous"}:
+        key = "ctrl tab" if mode == "next" else "ctrl shift tab"
+    elif mode == "tab" and decision.value is not None and 0 <= decision.value <= 8:
+        key = f"ctrl {decision.value or 9}"
+    else:
+        raise JarvisError("I couldn't read the browser's tabs. Try naming the tab or saying switch tabs.")
+    title = win32gui.GetWindowText(handle)
+    send_key(key)
+    deadline = monotonic() + 1.5
+    while monotonic() < deadline and win32gui.GetForegroundWindow() == handle:
+        selected_title = win32gui.GetWindowText(handle)
+        if selected_title and selected_title != title:
+            return f"Switched to {selected_title}."
+        sleep(0.05)
+    raise JarvisError("The browser didn't expose a different selected tab. Open two distinct tabs and try again.")
 
 
 def switch_browser_tab(decision: Decision, handles: list[int]) -> str:
     if not handles:
         raise JarvisError("Open a browser window first.")
     mode = decision.target
+    if mode in {"next", "previous", "tab"}:
+        focus_window(handles[0])
     with _accessibility() as auto:
         tabs = _window_tabs(auto, handles[0])
         if mode == "list":
@@ -187,7 +222,7 @@ def switch_browser_tab(decision: Decision, handles: list[int]) -> str:
             if chosen is None:
                 raise JarvisError(f"I couldn't find an open tab named {target}. Say show tabs to hear the available titles.")
         elif not tabs:
-            raise JarvisError("I couldn't read tabs in that browser window. Try Chrome, Edge, or Brave.")
+            return _keyboard_tab(decision, handles[0])
         elif mode == "tab":
             rank = len(tabs) if decision.value == 0 else decision.value
             if rank is None or not 1 <= rank <= len(tabs):
@@ -196,7 +231,7 @@ def switch_browser_tab(decision: Decision, handles: list[int]) -> str:
         else:
             current = next((index for index, tab in enumerate(tabs) if tab.selected), None)
             if current is None:
-                raise JarvisError("I couldn't determine which browser tab is selected.")
+                return _keyboard_tab(decision, handles[0])
             if len(tabs) < 2:
                 raise JarvisError("Open another tab first so I can switch between tabs.")
             chosen = tabs[(current + (1 if mode == "next" else -1)) % len(tabs)]

@@ -61,6 +61,16 @@ class TargetResolutionTest(unittest.TestCase):
             candidates = call.kwargs["schema"]["properties"]["action"]["enum"]
             self.assertEqual(candidates, (Action.REPLY, Action.CLIPBOARD))
 
+    def test_unclear_speech_does_not_reopen_an_unrelated_project_question(self):
+        history = [
+            {"role": "user", "content": "Start the server."},
+            {"role": "assistant", "content": "Which project should I use?"},
+        ]
+        with patch.object(self.model, "_chat", return_value='{"action":"reply","message":"Which tab?"}') as chat:
+            self.assertEqual(self.model.decide("Which tap?", history).action, Action.REPLY)
+            self.assertEqual(chat.call_args.kwargs["schema"]["properties"]["action"]["enum"], (Action.REPLY,))
+            self.assertEqual(len(chat.call_args.args[0]), 2)
+
     def test_explicit_sort_cannot_be_replaced_by_an_echo(self):
         replies = [
             '{"action":"reply","message":"Organize inbox by file type"}',

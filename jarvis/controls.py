@@ -193,6 +193,9 @@ class WindowsControls:
         targets = self.interaction._targets(handle, self.interaction._bounds(handle))
         return tuple(dict.fromkeys(target.label for target in targets))[:18]
 
+    def foreground_window(self) -> int:
+        return self.interaction._active()
+
     def task_downloads(self) -> Path:
         return _known_folder("downloads") / "Jarvis"
 

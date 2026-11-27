@@ -218,7 +218,7 @@ class OllamaModel:
         self.projects = tuple(sorted(settings.projects))
         self.opener = build_opener(ProxyHandler({}), _NoRedirect())
 
-    def _candidate_actions(self, request: str) -> tuple[Action, ...]:
+    def _candidate_actions(self, request: str, history: Sequence[Message] = ()) -> tuple[Action, ...]:
         if _DISCUSSION.search(request):
             return (Action.REPLY,)
 
@@ -226,7 +226,12 @@ class OllamaModel:
         actions = {action for terms, action in _TOPICS if words & terms}
         if words.intersection(self.folders) or words & {"folder", "files", "sort", "organize", "organise", "preview"}:
             actions.add(Action.PREVIEW_SORT if _PREVIEW.search(request) else Action.SORT)
-        if words.intersection(self.projects) or words & {"server", "project"}:
+        project_verbs = {"start", "launch", "spin", "bring", "stop", "shut", "shutdown"}
+        previous = next((entry["content"] for entry in reversed(history) if entry["role"] == "user"), "")
+        prior_project = bool(_words(previous).intersection((*self.projects, "server", "project", "api")))
+        project_reference = bool(_REFERENCE.search(request) and prior_project and words & project_verbs)
+        project_request = bool(words & project_verbs and words & {"server", "project", "api"})
+        if words.intersection(self.projects) or project_request or project_reference:
             if words & {"stop", "shut", "shutdown"}:
                 actions.add(Action.STOP_SERVER)
             elif words & {"start", "launch", "spin", "bring"}:
@@ -234,7 +239,7 @@ class OllamaModel:
             else:
                 actions.update((Action.START_SERVER, Action.STOP_SERVER))
         if not actions:
-            return _MODEL_ACTIONS
+            return (Action.REPLY,)
         if len(actions) == 1:
             action = next(iter(actions))
             verbs = _DIRECT_VERBS.get(action)
@@ -249,10 +254,14 @@ class OllamaModel:
     def decide(self, request: str, history: Sequence[Message]) -> Decision:
         context = ()
         if history and (
-            _REFERENCE.search(request) or _FOLLOW_UP.search(request) or history[-1]["content"].rstrip().endswith("?")
+            _REFERENCE.search(request) or _FOLLOW_UP.search(request)
+            or (
+                history[-1]["content"].rstrip().endswith("?")
+                and _words(request).intersection((*self.folders, *self.projects))
+            )
         ):
             context = history[-2:]
-        candidates = self._candidate_actions(request)
+        candidates = self._candidate_actions(request, history)
         schema = {
             **DECISION_SCHEMA,
             "properties": {**DECISION_SCHEMA["properties"], "action": {"type": "string", "enum": candidates}},

@@ -13,7 +13,7 @@ _LEVELS = {"half": 50, "max": 100, "maximum": 100}
 _UP = r"increase|raise|boost|brighten|up|louder|brighter"
 _DOWN = r"decrease|reduce|lower|dim|down|quieter|dimmer"
 _YT = r"you\s*tube"
-_POLITE = re.compile(r"^(?:(?:please|(?:can|could|would|will) you)\s+)+", re.IGNORECASE)
+_POLITE = re.compile(r"^(?:(?:please|um|uh|okay|(?:can|could|would|will) you)[ ,]+)+", re.IGNORECASE)
 _SERVER = re.compile(r"\b(?:development|dev|demo|local) server\b|\bserver\s*$", re.IGNORECASE)
 
 

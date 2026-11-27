@@ -21,8 +21,11 @@ class TaskRequestTest(unittest.TestCase):
     def test_tab_names_and_short_voice_forms(self):
         forms = {
             "Switch tabs": ("next", None, ""),
+            "Switch taps": ("next", None, ""),
+            "Could you, uh, switch tabs?": ("next", None, ""),
             "Go to ChatGPT tab": ("tab-name", None, "ChatGPT"),
             "Switch tab to Gemini": ("tab-name", None, "Gemini"),
+            "Go to Gemini tap": ("tab-name", None, "Gemini"),
             "Switch to the third tab": ("tab", 3, ""),
             "Switch to the next tab": ("next", None, ""),
             "Show tabs": ("list", None, ""),
@@ -80,6 +83,14 @@ class TaskRunTest(unittest.TestCase):
         self.assertEqual(result.status, "error")
         self.assertIn("Stopped at step 2 of 3", result.message)
         self.assertEqual(self.assistant.respond_turn.call_count, 2)
+
+    def test_task_will_not_type_after_the_foreground_window_changes(self):
+        self.assistant.controls.foreground_window = Mock(side_effect=[10, 20])
+        self.assistant.respond_turn = Mock(return_value=Turn("Editor found."))
+        result = self.tasks.run("Wait for Editor, then type important text", Mock(), Mock())
+        self.assertEqual(result.status, "error")
+        self.assertIn("Stopped before step 2", result.message)
+        self.assistant.respond_turn.assert_called_once()
 
     def test_voice_collects_multiple_utterances_before_executing(self):
         voice = Mock()

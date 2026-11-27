@@ -14,6 +14,8 @@ from .task_requests import BrowserTask, DesktopTask, task_request
 
 
 _NOT_TASK_STEPS = {Action.REPLY, Action.DICTATION, Action.CANCEL}
+_WINDOW_CHANGES = {Action.OPEN_TARGET, Action.FOCUS_APP, Action.MINIMIZE_APP, Action.CLOSE_APP, Action.PICK_FILE}
+_TAB_CHANGES = {"tab", "tab-name", "next", "previous", "new", "reopen", "close"}
 _MAX_STEPS = 12
 
 
@@ -82,18 +84,30 @@ class TaskRunner:
         if len(decisions) > 1:
             report(f"I'll run {len(decisions)} steps in order.")
         completed = []
+        foreground = getattr(self.assistant.controls, "foreground_window", None)
+        expected = None
         for index, (command, decision) in enumerate(zip(commands, decisions), 1):
             last = decisions[index - 2] if index > 1 else None
-            if last is not None and last.action is Action.OPEN_TARGET and decision.action in INTERACTION_ACTIONS:
-                verify = getattr(self.assistant.controls, "focus_open_target", None)
-                try:
+            selects_tab = decision.action is Action.BROWSER and decision.target in _TAB_CHANGES
+            try:
+                if last is not None and last.action is Action.OPEN_TARGET and decision.action in INTERACTION_ACTIONS:
+                    verify = getattr(self.assistant.controls, "focus_open_target", None)
                     if verify is not None:
                         verify(last.target)
-                except _ACTION_ERRORS as error:
-                    return Turn(f"Stopped before step {index}. {error}", Action.TASK, status="error")
+                if foreground is not None and decision.action in INTERACTION_ACTIONS and not selects_tab:
+                    active = foreground()
+                    if expected is not None and active != expected:
+                        raise JarvisError("The foreground window changed during the task.")
+                    expected = active
+            except _ACTION_ERRORS as error:
+                return Turn(f"Stopped before step {index}. {error}", Action.TASK, status="error")
             result = self.assistant.respond_turn(command, confirm)
             if result.status != "completed":
                 return Turn(f"Stopped at step {index} of {len(decisions)}. {result.message}", Action.TASK, status=result.status)
+            if decision.action in _WINDOW_CHANGES:
+                expected = None
+            if selects_tab and foreground is not None and index < len(decisions):
+                expected = foreground()
             completed.append(result.message)
         if len(completed) == 1:
             return Turn(completed[0], Action.TASK)

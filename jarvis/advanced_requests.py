@@ -103,12 +103,12 @@ def advanced_request(raw: str) -> Decision | None:
         return Decision(Action.TYPE_TEXT, value)
 
     if match := re.fullmatch(
-        r"(?:switch(?: to)?|go to|move to|select|jump to|change to) (?:the )?(?:browser )?tabs?(?: (?:to )?(.+))?",
+        r"(?:switch(?: to)?|go to|move to|select|jump to|change to) (?:the )?(?:browser )?ta[bp]s?(?: (?:to )?(.+))?",
         text, re.IGNORECASE,
     ):
         return _tab(match[1] or "")
     if match := re.fullmatch(
-        r"(?:switch(?: to)?|go to|move to|select|jump to|change to) (?:the )?(.+?) (?:browser )?tab",
+        r"(?:switch(?: to)?|go to|move to|select|jump to|change to) (?:the )?(.+?) (?:browser )?ta[bp]",
         text, re.IGNORECASE,
     ):
         return _tab(match[1])
