@@ -9,4 +9,7 @@ uiautomation>=2.0.20,<3; sys_platform == "win32"
 playwright>=1.51,<2; sys_platform == "win32"
 screen-brightness-control>=0.24,<1; sys_platform == "win32"
 winrt-Windows.Media.Control>=3.2; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=3.2; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=3.2; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=3.2; sys_platform == "win32"
 yt-dlp>=2025.10.22

@@ -19,6 +19,7 @@ class ModelUnavailable(JarvisError):
 class Action(StrEnum):
     REPLY = "reply"
     TASK = "task"
+    DESKTOP_AGENT = "desktop_agent"
     SYSTEM_STATUS = "system_status"
     CLIPBOARD = "read_clipboard"
     SCREEN = "read_screen"
@@ -344,28 +345,49 @@ class OllamaModel:
             raise JarvisError("The local model did not return usable steps.") from error
         return tuple(commands)
 
-    def _chat(self, messages: list[Message], schema: dict | None = None) -> str:
+    def _chat(
+        self, messages: list[dict], schema: dict | None = None, *, model: str | None = None,
+        options: dict | None = None, keep_alive: str | None = None, think: bool | None = None,
+    ) -> str:
         payload = {
-            "model": self.model,
+            "model": model or self.model,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": 0, "num_predict": 320},
+            "options": {"temperature": 0, "num_predict": 320} | (options or {}),
         }
         if schema is not None:
             payload["format"] = schema
+        if keep_alive is not None:
+            payload["keep_alive"] = keep_alive
+        if think is not None:
+            payload["think"] = think
+        data = self._api("/api/chat", payload)
+        try:
+            content = data["message"]["content"]
+        except (KeyError, TypeError) as error:
+            raise JarvisError("Ollama returned an invalid response.") from error
+        if not isinstance(content, str) or not content.strip():
+            raise JarvisError("The local model returned an empty response.")
+        return content.strip()
+
+    def _api(self, endpoint: str, payload: dict) -> dict:
         request = Request(
-            "http://127.0.0.1:11434/api/chat",
+            "http://127.0.0.1:11434" + endpoint,
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
         try:
             with self.opener.open(request, timeout=120) as response:
-                content = json.load(response)["message"]["content"]
+                content = json.load(response)
         except HTTPError as error:
             if error.code == 404:
                 raise ModelUnavailable(
-                    f"Ollama could not find {self.model!r}. Install the model before running offline."
+                    f"Ollama could not find {payload.get('model', self.model)!r}. Install the model before running offline."
                 ) from error
+            if error.code == 500:
+                detail = error.read(4096).decode("utf-8", errors="replace").casefold()
+                if "memory" in detail or "out of memory" in detail:
+                    raise ModelUnavailable("The local model needs more available memory.") from error
             raise JarvisError(f"Ollama returned HTTP {error.code}.") from error
         except TimeoutError as error:
             raise JarvisError("The local model took too long to respond.") from error
@@ -373,6 +395,6 @@ class OllamaModel:
             raise ModelUnavailable("Could not reach Ollama. Start Ollama or run Jarvis with --demo.") from error
         except (KeyError, TypeError, ValueError) as error:
             raise JarvisError("Ollama returned an invalid response.") from error
-        if not isinstance(content, str) or not content.strip():
-            raise JarvisError("The local model returned an empty response.")
-        return content.strip()
+        if not isinstance(content, dict):
+            raise JarvisError("Ollama returned an invalid response.")
+        return content

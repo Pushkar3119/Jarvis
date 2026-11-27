@@ -59,6 +59,23 @@ Add the contact values you want to use in `[contact]` in your local `config.toml
 
 ## Run a task by voice
 
+### Give Jarvis a goal
+
+Say **“Hey Jarvis, take over and ...”** followed by the result you want. You can also say **“Start an agent task”**, describe the goal in several sentences, and say **“Run the task.”** Start with the relevant app or browser page on screen when the goal refers to the current window.
+
+Jarvis uses Windows accessibility to identify controls. When those controls are missing, it can read a screenshot with local Windows OCR or pass the image to a configured local vision model. The model chooses one action at a time. Jarvis performs the clicks, drags, scrolling, text entry, and shortcuts, then re-reads the screen to decide what to do next. It checks for visible evidence before declaring a result.
+
+Press **Escape** or say **“Cancel task”** to stop. Jarvis asks for approval before detected send, upload, purchase, or delete actions. The screen and short task memory stay in the local session.
+
+For the vision-enabled configuration in `config.example.toml`, install the Windows dependencies and pull the Qwen model into your local Ollama server.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+ollama pull qwen3-vl:2b-instruct
+```
+
+### Use a known sequence
+
 You can combine desktop actions in one request. Try **“Hey Jarvis, open Notepad, then type This is my voice test.”** For a longer request, say **“Hey Jarvis, start a task.”** Describe the steps in separate sentences, then say **“Run the task.”** Jarvis stops at a step it cannot complete and reports which one stopped.
 
 - **Drive to Gemini.** Say “Open Google Drive, then open University Question Paper, then open 2019 Pattern, then open Blockchain Technology. Download the question papers, attach them to Gemini, and type the prompt Give me the most frequently asked questions.” Jarvis saves the papers under `Downloads/Jarvis`, reads back the attachment names for approval, and leaves the prompt as a draft. The attachment limit depends on Gemini. [Gemini attachment limits](https://support.google.com/gemini/answer/14903178?hl=en)

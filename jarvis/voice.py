@@ -82,7 +82,7 @@ class Voice:
         finally:
             devices.terminate()
 
-    def listen(self) -> str:
+    def listen(self, *, timeout: float = 7, phrase_limit: float = 28) -> str:
         try:
             if self.microphone is None:
                 self._select_microphone()
@@ -91,7 +91,7 @@ class Voice:
                     raise OSError("Windows returned no microphone stream.")
                 if self.report:
                     self.report(state="listening", microphone=self.microphone_name, problem="")
-                audio = self.recognizer.listen(source, timeout=7, phrase_time_limit=28)
+                audio = self.recognizer.listen(source, timeout=timeout, phrase_time_limit=phrase_limit)
         except self.wait_timeout:
             return ""
         except (AssertionError, AttributeError, OSError, ValueError) as error:
@@ -105,7 +105,7 @@ class Voice:
         wav = audio.get_wav_data(convert_rate=16000, convert_width=2)
         segments, _ = self.whisper.transcribe(
             io.BytesIO(wav), beam_size=3, condition_on_previous_text=False, vad_filter=True,
-            hotwords=f"{self.wake_word}. Switch tabs, Chrome, Brave, Gemini, ChatGPT, Google Drive, WhatsApp.",
+            hotwords=f"{self.wake_word}. Take over, cancel task, switch tabs, Chrome, Brave, Gemini, ChatGPT, Google Drive, WhatsApp.",
         )
         return " ".join(segment.text.strip() for segment in segments).strip()
 

@@ -2,6 +2,7 @@
 
 import ctypes
 import re
+from time import sleep
 
 from . import JarvisError
 
@@ -96,3 +97,41 @@ def send_text(text: str) -> None:
         unit = int.from_bytes(data[offset:offset + 2], "little")
         events.extend((_event(0, unit, 4), _event(0, unit, 6)))
     _submit(events)
+
+
+def click_at(point: tuple[int, int], *, right: bool = False, count: int = 1) -> None:
+    import win32api
+    import win32con
+
+    win32api.SetCursorPos(point)
+    down, up = (
+        (win32con.MOUSEEVENTF_RIGHTDOWN, win32con.MOUSEEVENTF_RIGHTUP) if right
+        else (win32con.MOUSEEVENTF_LEFTDOWN, win32con.MOUSEEVENTF_LEFTUP)
+    )
+    for _ in range(count):
+        win32api.mouse_event(down, 0, 0, 0, 0)
+        win32api.mouse_event(up, 0, 0, 0, 0)
+
+
+def drag_between(start: tuple[int, int], end: tuple[int, int]) -> None:
+    import win32api
+    import win32con
+
+    win32api.SetCursorPos(start)
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    try:
+        x, y = start
+        for step in range(1, 13):
+            win32api.SetCursorPos((x + (end[0] - x) * step // 12, y + (end[1] - y) * step // 12))
+            sleep(0.015)
+    finally:
+        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+
+
+def scroll_at(point: tuple[int, int], direction: str, count: int) -> None:
+    import win32api
+    import win32con
+
+    win32api.SetCursorPos(point)
+    delta = count * (120 if direction == "up" else -120)
+    win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, delta, 0)

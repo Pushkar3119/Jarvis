@@ -6,6 +6,10 @@ piper_model = "models/piper/en_US-lessac-medium.onnx"
 wake_word = "Hey Jarvis"
 microphone = "" # Use the default Windows input device, or enter part of its name.
 
+[agent]
+model = "qwen3-vl:2b-instruct"
+max_steps = 24
+
 [contact]
 # Add the values you want to use when you say "Fill in my saved contact details".
 # name = "Example Person"

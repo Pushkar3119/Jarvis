@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from . import JarvisError
 from .model import Action, Decision
 from .plans import Proposal
-from .win_input import enable_dpi_awareness, key_names, send_key, send_text
+from .win_input import click_at, drag_between, enable_dpi_awareness, key_names, scroll_at, send_key, send_text
 
 
 INTERACTION_ACTIONS = frozenset({
@@ -270,32 +270,15 @@ class WindowsInteraction:
         end = self._pointer_target(str(decision.value))[1] if mode == "drag" else None
 
         def perform() -> str:
-            import win32api
-            import win32con
-
             self._verify_target(screen, target)
             if end is not None:
                 self._verify_target(screen, end)
             self.dismiss()
             self.recent_text = ""
-            win32api.SetCursorPos(target.point)
             if end is not None:
-                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-                try:
-                    x, y = target.point
-                    for step in range(1, 13):
-                        win32api.SetCursorPos((x + (end.point[0] - x) * step // 12, y + (end.point[1] - y) * step // 12))
-                        time.sleep(0.015)
-                finally:
-                    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+                drag_between(target.point, end.point)
                 return "Dragged between the selected points."
-            down, up = (
-                (win32con.MOUSEEVENTF_RIGHTDOWN, win32con.MOUSEEVENTF_RIGHTUP) if mode == "right click"
-                else (win32con.MOUSEEVENTF_LEFTDOWN, win32con.MOUSEEVENTF_LEFTUP)
-            )
-            for _ in range(2 if mode == "double click" else 1):
-                win32api.mouse_event(down, 0, 0, 0, 0)
-                win32api.mouse_event(up, 0, 0, 0, 0)
+            click_at(target.point, right=mode == "right click", count=2 if mode == "double click" else 1)
             return f"{'Right-clicked' if mode == 'right click' else 'Clicked'} {target.label}."
 
         if mode in ("click", "double click") and _IMPORTANT_BUTTON.match(target.label):
@@ -303,9 +286,6 @@ class WindowsInteraction:
         return perform()
 
     def scroll(self, direction: str, count: int, unit: str) -> str:
-        import win32api
-        import win32con
-
         handle = self._active()
         self.dismiss()
         self.recent_text = ""
@@ -313,9 +293,7 @@ class WindowsInteraction:
             send_key("pageup" if direction == "up" else "pagedown", min(count, 10))
         else:
             left, top, right, bottom = self._bounds(handle)
-            win32api.SetCursorPos(((left + right) // 2, (top + bottom) // 2))
-            delta = min(count, 20) * (120 if direction == "up" else -120)
-            win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
+            scroll_at(((left + right) // 2, (top + bottom) // 2), direction, min(count, 20))
         return f"Scrolled {direction}."
 
     def _focus(self) -> tuple[int, tuple[int, ...]]:

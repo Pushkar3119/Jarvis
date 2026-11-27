@@ -31,6 +31,8 @@ class Settings:
     wake_word: str = ""
     contact: dict[str, str] = field(default_factory=dict)
     microphone: str = ""
+    agent_model: str = ""
+    agent_steps: int = 24
 
 
 def _table(value: object, name: str) -> dict:
@@ -74,6 +76,13 @@ def load_settings(file: Path) -> Settings:
     microphone = voice.get("microphone", "")
     if not isinstance(microphone, str):
         raise JarvisError("voice.microphone must be the name of a Windows microphone or an empty string.")
+    agent = _table(data.get("agent", {}), "agent")
+    agent_model = agent.get("model", "")
+    if not isinstance(agent_model, str):
+        raise JarvisError("agent.model must be an installed local Ollama model name.")
+    agent_steps = agent.get("max_steps", 24)
+    if type(agent_steps) is not int or not 1 <= agent_steps <= 60:
+        raise JarvisError("agent.max_steps must be between 1 and 60.")
     contact = _table(data.get("contact", {}), "contact")
     if contact.keys() - CONTACT_FIELDS:
         raise JarvisError("Unknown [contact] field. See config.example.toml for supported fields.")
@@ -108,4 +117,6 @@ def load_settings(file: Path) -> Settings:
         wake_word=wake_word.strip(),
         contact=contact,
         microphone=microphone.strip(),
+        agent_model=agent_model.strip(),
+        agent_steps=agent_steps,
     )

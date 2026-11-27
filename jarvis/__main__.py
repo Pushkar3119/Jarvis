@@ -1,6 +1,7 @@
 """Run Jarvis in a terminal with text or hands-free voice input."""
 
 import argparse
+import os
 import re
 import sys
 from contextlib import ExitStack
@@ -9,12 +10,17 @@ from tempfile import TemporaryDirectory
 from time import sleep, time
 
 from . import JarvisError
-from .assistant import Assistant
+from .agent import DesktopAgent
+from .agent_model import AgentBrain
+from .agent_voice import CANCEL_COMMANDS, run_in_voice
+from .agent_windows import WindowsAgentDesktop
+from .assistant import Assistant, Turn
 from .automation import Servers
 from .config import load_settings
 from .demo import DemoDesktop, DemoModel, create_demo
 from .desktop import Desktop
 from .model import Action, OllamaModel
+from .task_requests import BrowserTask, task_request
 from .tasks import TaskRunner
 from .voice import MicrophoneUnavailable, Voice
 from .voice_startup import VoiceRuntime, startup_shortcut, stop_voice, voice_status, workspace_ollama
@@ -22,9 +28,15 @@ from .wake import WakeGate, command_text, dictation_text
 from .workbench import run_workbench
 
 
+_AGENT_START = {"start an agent task", "start agent mode", "agent mode", "agent task", "take over", "start a desktop task"}
+_AGENT_GOAL = re.compile(
+    r"^(?:agent task|desktop task|take over(?: and)?|do this for me|use the computer to)[\s,:]+(.+)$", re.I | re.S,
+)
+
+
 def _session(
     assistant: Assistant, voice: Voice | None, wake_word: str = "", runtime: VoiceRuntime | None = None,
-    tasks: TaskRunner | None = None,
+    tasks: TaskRunner | None = None, agent: DesktopAgent | None = None,
 ) -> None:
     gate = WakeGate(wake_word if voice else "")
     dictating = False
@@ -88,13 +100,34 @@ def _session(
             assistant.shutdown()
         return answer in {"yes", "y", "yeah", "yep", "go ahead", "approve"} or bool(re.fullmatch(r"yes[, ]+please", answer))
 
+    def ask(question: str) -> str:
+        emit(question)
+        answer = receive(follow_up=True)
+        return "" if command_text(answer) in CANCEL_COMMANDS else answer
+
+    def run_agent(goal: str) -> Turn:
+        if agent is None:
+            return Turn("Desktop agent mode is available in Windows voice or terminal mode.", Action.DESKTOP_AGENT, status="error")
+        if voice is None:
+            return agent.run(goal, confirm, ask, emit, lambda: False)
+        if runtime is not None:
+            runtime.update(agent_active=True)
+        try:
+            return run_in_voice(
+                agent, goal, voice, gate.strip_wake, emit, confirm, ask,
+                runtime.should_stop if runtime is not None else lambda: False,
+            )
+        finally:
+            if runtime is not None:
+                runtime.update(agent_active=False)
+
     def collect_task():
         emit("Tell me the task in as many parts as you need. Say run the task when you're ready.")
         parts, silent = [], 0
         while silent < 2:
             heard = receive(follow_up=True)
             phrase = command_text(heard)
-            if phrase in {"cancel", "cancel action", "cancel the task", "cancel task"}:
+            if phrase in CANCEL_COMMANDS | {"cancel action"}:
                 emit("Task canceled.")
                 return None
             if phrase in {"run task", "run the task", "do the task", "execute the task"}:
@@ -104,7 +137,7 @@ def _session(
             elif heard:
                 silent = 0
                 parts.append(heard if heard[-1] in ".!?;" else heard + ".")
-                if sum(map(len, parts)) > 5000:
+                if sum(map(len, parts)) > 2400:
                     emit("I stopped collecting. Split this request into shorter tasks.")
                     return None
             else:
@@ -139,11 +172,27 @@ def _session(
         collected = tasks is not None and phrase in {
             "start a task", "start task", "start a new task", "plan a task", "new task",
         }
-        if collected:
+        capture_agent = phrase in _AGENT_START
+        requested = _AGENT_GOAL.fullmatch(request)
+        goal = requested[1].strip() if requested is not None else ""
+        if collected or capture_agent:
             request = collect_task()
             if not request:
                 continue
-        result = tasks.run(request, confirm, emit, explicit=collected) if tasks is not None else None
+            if capture_agent:
+                goal = request
+            elif agent is not None:
+                try:
+                    browser_workflow = isinstance(task_request(request), BrowserTask)
+                except JarvisError:
+                    browser_workflow = False
+                if not browser_workflow:
+                    goal = request
+        result = None
+        if goal:
+            result = run_agent(goal)
+        elif tasks is not None:
+            result = tasks.run(request, confirm, emit, explicit=collected)
         if result is None:
             result = assistant.respond_turn(request, confirm)
         if result.status == "completed" and result.action is Action.DICTATION:
@@ -213,12 +262,16 @@ def main() -> int:
             servers = Servers(settings.projects, root)
             assistant = Assistant(model, desktop, settings, servers, voice_enabled=voice is not None)
             tasks = TaskRunner(assistant, args.config.resolve().parent / "models" / "task-browser", demo=args.demo)
+            agent = (
+                DesktopAgent(AgentBrain(model, settings.agent_model), WindowsAgentDesktop(assistant.controls), settings.agent_steps)
+                if not args.demo and os.name == "nt" else None
+            )
             stack.callback(tasks.close)
             try:
                 if args.app:
                     run_workbench(assistant, demo=args.demo, model_name="Demo router" if args.demo else settings.model)
                 else:
-                    _session(assistant, voice, settings.wake_word, runtime, tasks)
+                    _session(assistant, voice, settings.wake_word, runtime, tasks, agent)
             finally:
                 try:
                     assistant.shutdown()
