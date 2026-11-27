@@ -24,7 +24,10 @@ _REMOTE_COMPOSER = re.compile(r"\b(?:whatsapp|gmail|outlook|messenger|chatgpt|ge
 _CLICK_ACTIONS = {"click", "double_click", "right_click"}
 _MUTATIONS = _CLICK_ACTIONS | {"fill", "type", "key", "scroll", "point", "drag", "focus", "open"}
 _VISIBLE_CHECK = re.compile(r"\b(?:verify|confirm|check)(?: that)? ([^.!?]+)[.!?]?\s*$", re.I)
-_OPEN_GOAL = re.compile(r"^(?:(?:please|first)\s+)*(?:open|launch|start|bring up)\s+(.+)$", re.I | re.S)
+_OPEN_GOAL = re.compile(
+    r"^(?:(?:please|first|then|and|just|can you|could you)[\s,]+)*(?:open|launch|start|bring up)[\s,]+(.+)$",
+    re.I | re.S,
+)
 _NEXT_ACTION = re.compile(
     r"(?:[.!?]\s+|[,;]\s*(?:and\s+)?(?:then\s+)?|\s+(?:and(?:\s+then)?|then)\s+)"
     r"(?=(?:open|launch|go|switch|write|draft|compose|type|create|save|close|send|upload|attach|"
@@ -192,6 +195,14 @@ class DesktopAgent:
     def _result(message: str, status="completed") -> Turn:
         return Turn(message, Action.DESKTOP_AGENT, status=status)
 
+    def _observe(self, goal: str, *, visual: bool = False) -> Observation:
+        for _ in range(2):
+            try:
+                return self.desktop.observe(goal, visual=visual)
+            except ScreenChanged:
+                self.desktop.settle()
+        return self.desktop.observe(goal, visual=visual)
+
     def run(
         self, goal: str, confirm: Callable[[str], bool], ask: Callable[[str], str],
         report: Callable[[str], None], cancel: Callable[[], bool],
@@ -237,7 +248,7 @@ class DesktopAgent:
                 return self._result("Stopped the desktop task.", "declined")
             return self._result(f"I wrote and verified your draft in {app.name}.")
 
-        screen = self.desktop.observe(goal)
+        screen = self._observe(goal)
         recent = deque(maxlen=5)
         remembered = deque(maxlen=4)
         failed = set()
@@ -279,7 +290,7 @@ class DesktopAgent:
                 return self._result("Stopped the desktop task.", "declined")
             if step.action == "finish":
                 if screen.grounds(step.target):
-                    current = self.desktop.observe(goal, visual=screen.image is not None)
+                    current = self._observe(goal, visual=screen.image is not None)
                     if current.signature() == screen.signature() and current.grounds(step.target):
                         return self._result(step.text or "The requested result is visible on screen.")
                     screen = current
@@ -288,7 +299,7 @@ class DesktopAgent:
                 recent.append("The finish evidence was not visible. Use the current controls or inspect again.")
                 continue
             if step.action in {"look", "blocked", "point", "drag"} and screen.image is None:
-                screen = self.desktop.observe(goal, visual=True)
+                screen = self._observe(goal, visual=True)
                 recent.append("A screenshot was inspected. VisualText IDs are clickable text positions.")
                 continue
             if step.action in {"look", "blocked"} and picture is None and screen.image is not None and self.brain.vision:
@@ -307,7 +318,7 @@ class DesktopAgent:
                     return self._result("Stopped the desktop task while waiting for your answer.", "declined")
                 questions += 1
                 recent.append(f"User answered: {answer[:300]}")
-                screen = self.desktop.observe(goal, visual=screen.image is not None)
+                screen = self._observe(goal, visual=screen.image is not None)
                 continue
             if step.action == "remember":
                 try:
@@ -321,7 +332,7 @@ class DesktopAgent:
                 continue
             if step.action == "wait":
                 self.desktop.settle()
-                screen = self.desktop.observe(goal, visual=screen.image is not None)
+                screen = self._observe(goal, visual=screen.image is not None)
                 recent.append("Waited and checked the current screen.")
                 continue
             if step.action not in _MUTATIONS or actions >= self.max_steps:
@@ -368,18 +379,18 @@ class DesktopAgent:
                 self.desktop.perform(step, screen)
             except ScreenChanged:
                 recent.append("The screen changed before that action. No input was sent. Check the new target.")
-                screen = self.desktop.observe(goal, visual=screen.image is not None)
+                screen = self._observe(goal, visual=screen.image is not None)
                 continue
             except _ACTION_ERRORS as error:
                 failed.add(key)
                 recent.append(f"{step.action} {step.target}: {str(error)[:170]}")
-                screen = self.desktop.observe(goal, visual=screen.image is not None)
+                screen = self._observe(goal, visual=screen.image is not None)
                 continue
             if step.action in _CLICK_ACTIONS:
                 previous_clicks.add((step.action, screen.control(step.target).identity()))
             actions += 1
             self.desktop.settle()
-            fresh = self.desktop.observe(goal, visual=screen.image is not None)
+            fresh = self._observe(goal, visual=screen.image is not None)
             changed = screen.signature() != fresh.signature() or screen.image != fresh.image
             if not changed:
                 failed.add(key)
@@ -402,7 +413,7 @@ class DesktopAgent:
                 ):
                     if cancel() or self.desktop.stop_requested():
                         return self._result("Stopped the desktop task.", "declined")
-                    current = self.desktop.observe(goal, visual=fresh.image is not None)
+                    current = self._observe(goal, visual=fresh.image is not None)
                     if current.signature() == fresh.signature():
                         return self._result(verified.text)
             screen = fresh

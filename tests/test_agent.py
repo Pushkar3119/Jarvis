@@ -66,7 +66,8 @@ class DesktopAgentTest(unittest.TestCase):
         brain.compose.return_value = "1. Pack a charger\n2. Pack a jacket\n3. Pack toiletries"
         runner = DesktopAgent(brain, desktop)
         result = runner.run(
-            "Open Notepad and write the three item packing checklist.", Mock(), Mock(), Mock(), lambda: False,
+            "And then, please open Notepad and write the three item packing checklist.",
+            Mock(), Mock(), Mock(), lambda: False,
         )
         self.assertEqual(result.status, "completed")
         desktop.open_named_app.assert_called_once_with("Notepad")
@@ -171,6 +172,18 @@ class DesktopAgentTest(unittest.TestCase):
         self.assertEqual(len(desktop.actions), 1)
         self.assertIn("No input was sent", " ".join(brain.step.call_args_list[1].args[2]))
 
+    def test_retries_observation_when_the_foreground_changes_during_read(self):
+        initial = frame(Control("Button", "Open panel"))
+        after = frame(text=("Panel shown",))
+        desktop = Fixture([initial, after])
+        desktop.observe = Mock(side_effect=[ScreenChanged("Foreground changed."), initial, after, after])
+        result, brain = self.run_agent(
+            [AgentStep("click", "c1"), AgentStep("finish", "Panel shown", "Panel opened.")], desktop,
+        )
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(desktop.actions, [AgentStep("click", "c1")])
+        self.assertEqual(brain.step.call_args_list[0].args[1]["controls"], ["c1 Button: Open panel"])
+
     def test_remembered_visible_text_stays_available_after_switching_windows(self):
         desktop = Fixture([
             frame(text=("Order ID Cedar-42",), title="Orders"),
@@ -232,7 +245,7 @@ class DesktopAgentTest(unittest.TestCase):
 
     def test_voice_routes_a_goal_directly_to_the_desktop_agent(self):
         voice = Mock()
-        voice.listen.side_effect = ["Hey Jarvis, take over and prepare the board", "Hey Jarvis, quit"]
+        voice.listen.side_effect = ["Hey Jarvis, take over, and prepare the board", "Hey Jarvis, quit"]
         agent = Mock()
         agent.run.return_value = Turn("Board is ready.", Action.DESKTOP_AGENT)
         with redirect_stdout(io.StringIO()), self.assertRaises(EOFError):

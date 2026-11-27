@@ -30,7 +30,9 @@ from .workbench import run_workbench
 
 _AGENT_START = {"start an agent task", "start agent mode", "agent mode", "agent task", "take over", "start a desktop task"}
 _AGENT_GOAL = re.compile(
-    r"^(?:agent task|desktop task|take over(?: and)?|do this for me|use the computer to)[\s,:]+(.+)$", re.I | re.S,
+    r"^(?:agent task|desktop task|take over|do this for me|use the computer to)[\s,.!?:]+"
+    r"(?:and[\s,.!?:]+)?(.+)$",
+    re.I | re.S,
 )
 
 

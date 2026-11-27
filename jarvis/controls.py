@@ -57,7 +57,7 @@ _WEBSITES = {
 _APP_ALIASES = {
     "chrome": "google chrome", "edge": "microsoft edge", "explorer": "file explorer",
     "chrome browser": "google chrome", "edge browser": "microsoft edge",
-    "brave browser": "brave",
+    "brave browser": "brave", "note pad": "notepad",
     "vs code": "visual studio code", "vscode": "visual studio code", "word": "microsoft word", "excel": "microsoft excel",
 }
 _PROCESS_NAMES = {
