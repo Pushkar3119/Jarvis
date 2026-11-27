@@ -155,19 +155,22 @@ def _visible_windows() -> list[_Window]:
     return windows
 
 
-def _matching_windows(target: str) -> list[_Window]:
+def _matching_windows(target: str, *, strict_app: bool = False) -> list[_Window]:
     name = _name(target)
     app = _APP_ALIASES.get(name, name)
     if not app:
         raise JarvisError("Tell me the app or the window title.")
     windows = _visible_windows()
     processes = _PROCESS_NAMES.get(app, set()) | {app.replace(" ", ""), name.replace(" ", "")}
+    if app in _BUILT_INS:
+        processes.add(Path(_BUILT_INS[app]).stem)
     by_process = [window for window in windows if window.process in processes]
     if by_process:
         return by_process
-    by_title = [window for window in windows if _name(window.title) == app or _name(window.title.split(" - ")[-1]) == app]
-    if by_title:
-        return by_title
+    if not strict_app or (app not in _BUILT_INS and app not in _PROCESS_NAMES):
+        by_title = [window for window in windows if _name(window.title) == app or _name(window.title.split(" - ")[-1]) == app]
+        if by_title:
+            return by_title
     raise JarvisError(f"I couldn't find a window for {target}. Say the name shown in the window title.")
 
 
@@ -199,24 +202,31 @@ class WindowsControls:
     def task_downloads(self) -> Path:
         return _known_folder("downloads") / "Jarvis"
 
-    def focus_open_target(self, target: str) -> None:
+    def focus_open_target(self, target: str, *, native_app: bool = False) -> int:
         from time import monotonic, sleep
 
-        name = _name(target)
-        site = web_app(name)
-        link = http_url(target, allow_domain=False)
-        host = app_host(site) if site else urlsplit(
-            link or self.project_urls.get(name) or _WEBSITES.get(name, ("", ""))[0],
-        ).hostname
+        import win32gui
+
+        host = None
+        if not native_app:
+            name = _name(target)
+            site = web_app(name)
+            link = http_url(target, allow_domain=False)
+            host = app_host(site) if site else urlsplit(
+                link or self.project_urls.get(name) or _WEBSITES.get(name, ("", ""))[0],
+            ).hostname
         deadline = monotonic() + 9
         while monotonic() < deadline:
             try:
                 if host:
                     if foreground_web_host() == host:
-                        return
+                        return win32gui.GetForegroundWindow()
                 else:
-                    focus_window(_matching_windows(target)[0].handle)
-                    return
+                    windows = _matching_windows(target, strict_app=native_app)
+                    foreground = win32gui.GetForegroundWindow()
+                    handle = next((window.handle for window in windows if window.handle == foreground), windows[0].handle)
+                    focus_window(handle)
+                    return handle
             except JarvisError:
                 pass
             sleep(0.15)
@@ -272,7 +282,7 @@ class WindowsControls:
             return opened
         raise JarvisError("That desktop control is unavailable.")
 
-    def _app_entry(self, name: str) -> tuple[str, str] | None:
+    def _app_entry(self, name: str, *, exact: bool = False) -> tuple[str, str] | None:
         if self._installed is None:
             result = subprocess.run(
                 [
@@ -293,13 +303,39 @@ class WindowsControls:
                     }
                 except (TypeError, ValueError, KeyError, AttributeError):
                     pass
-        if name in self._installed:
-            return self._installed[name]
+        if exact or name in self._installed:
+            return self._installed.get(name)
         matches = [entry for key, entry in self._installed.items() if re.search(rf"\b{re.escape(name)}\b", key)]
         if len(matches) > 1:
             names = ", ".join(item[0] for item in matches[:5])
             raise JarvisError(f"Which app do you mean? I found {names}.")
         return matches[0] if matches else None
+
+    @staticmethod
+    def _app_executable(app: str) -> str | None:
+        if app in _BUILT_INS:
+            return _system_program(_BUILT_INS[app])
+        executable = installed_browser(app)
+        return str(executable) if executable is not None else None
+
+    def open_named_app(self, target: str) -> tuple[str, int] | None:
+        """Bring an exact Windows app name or alias forward, launching it if needed."""
+        name = _name(target)
+        if name in self.paths or name in self.project_urls:
+            return None
+        app = _APP_ALIASES.get(name, name)
+        if executable := self._app_executable(app):
+            label = app.title()
+        elif entry := self._app_entry(app, exact=True):
+            label, app_id = entry
+            executable = f"shell:AppsFolder\\{app_id}"
+        else:
+            return None
+        try:
+            _matching_windows(label, strict_app=True)
+        except JarvisError:
+            os.startfile(executable)
+        return label, self.focus_open_target(label, native_app=True)
 
     def _find_document(self, target: str) -> Path | None:
         base = Path(target).name.casefold()
@@ -357,11 +393,8 @@ class WindowsControls:
         if site := web_app(name):
             return open_web(*WEB_APPS[site])
         app = _APP_ALIASES.get(name, name)
-        if app in _BUILT_INS:
-            os.startfile(_system_program(_BUILT_INS[app]))
-            return f"Opened {app}."
-        if executable := installed_browser(app):
-            os.startfile(str(executable))
+        if executable := self._app_executable(app):
+            os.startfile(executable)
             return f"Opened {app}."
         if Path(path_text).suffix.casefold() in _DOCUMENTS or path_text != target:
             document = self._find_document(path_text)

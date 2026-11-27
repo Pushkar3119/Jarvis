@@ -4,10 +4,11 @@ import base64
 import io
 import os
 import re
-from time import sleep
+from collections.abc import Callable
+from time import monotonic, sleep
 
 from . import JarvisError
-from .agent import Control, Observation, ScreenChanged, Window
+from .agent import Control, Observation, OpenedApp, ScreenChanged, Window
 from .agent_model import AgentStep
 from .browser_tabs import BROWSER_PROCESSES, focus_window
 from .controls import WindowsControls, _visible_windows
@@ -127,6 +128,26 @@ def _process(handle: int) -> str:
         return ""
 
 
+def _draft_editor(auto, handle: int):
+    import win32gui
+
+    if win32gui.GetForegroundWindow() != handle:
+        raise ScreenChanged("The draft window lost focus.")
+    editor = auto.GetFocusedControl()
+    if (
+        editor is None or editor.ControlTypeName.removesuffix("Control") not in _EDITORS
+        or editor.IsPassword or not editor.IsEnabled
+    ):
+        return None
+    window = editor.GetTopLevelControl()
+    if window is None or window.NativeWindowHandle != handle:
+        return None
+    value = editor.GetPattern(auto.PatternId.ValuePattern)
+    if value is None or value.IsReadOnly:
+        return None
+    return tuple(editor.GetRuntimeId()), value
+
+
 class WindowsAgentDesktop:
     def __init__(self, controls: WindowsControls):
         self.controls = controls
@@ -135,6 +156,58 @@ class WindowsAgentDesktop:
         if os.name != "nt":
             raise JarvisError("Desktop agent mode needs an unlocked Windows desktop.")
         self.controls.interaction.dismiss()
+
+    def open_named_app(self, target: str) -> OpenedApp | None:
+        if not target or _COMMAND_TARGET.search(target):
+            return None
+        opened = self.controls.open_named_app(target)
+        if opened is None:
+            return None
+        name, handle = opened
+        return OpenedApp(name, handle, draft_editor=_process(handle) == "notepad")
+
+    def write_draft(self, app: OpenedApp, text: str, stopped: Callable[[], bool]) -> bool:
+        import win32gui
+
+        if not win32gui.IsWindow(app.handle) or _process(app.handle) != "notepad":
+            raise ScreenChanged("Notepad closed before I could write the draft.")
+        focus_window(app.handle)
+        with _accessibility() as auto:
+            def wait_for_editor(matches):
+                deadline = monotonic() + 4
+                while monotonic() < deadline and not stopped():
+                    editor = _draft_editor(auto, app.handle)
+                    if editor is not None and matches(*editor):
+                        return editor
+                    sleep(0.1)
+                return None
+
+            previous = wait_for_editor(lambda editor_id, value: True)
+            if stopped():
+                return False
+            if previous is None:
+                raise JarvisError("Notepad’s editor did not become ready.")
+            title = win32gui.GetWindowText(app.handle)
+            previous_id, previous_value = previous
+            was_empty = previous_value.Value == ""
+            send_key("ctrl+n")
+            fresh = wait_for_editor(lambda editor_id, value: not value.Value and (
+                editor_id != previous_id or not was_empty or win32gui.GetWindowText(app.handle) != title
+            ))
+            if stopped():
+                return False
+            current = _draft_editor(auto, app.handle)
+            if fresh is None or current is None or current[0] != fresh[0] or current[1].Value:
+                raise JarvisError("I couldn't verify a new blank document in Notepad.")
+            expected = text.replace("\r\n", "\n").replace("\r", "\n")
+            current[1].SetValue(expected.replace("\n", "\r\n"))
+            if wait_for_editor(lambda editor_id, value: (
+                editor_id == fresh[0] and value.Value.replace("\r\n", "\n").replace("\r", "\n") == expected
+            )) is not None:
+                return True
+        if stopped():
+            return False
+        raise JarvisError("I couldn't read back the complete draft from Notepad.")
 
     @staticmethod
     def stop_requested() -> bool:

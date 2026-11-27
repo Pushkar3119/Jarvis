@@ -105,7 +105,10 @@ class Voice:
         wav = audio.get_wav_data(convert_rate=16000, convert_width=2)
         segments, _ = self.whisper.transcribe(
             io.BytesIO(wav), beam_size=3, condition_on_previous_text=False, vad_filter=True,
-            hotwords=f"{self.wake_word}. Take over, cancel task, switch tabs, Chrome, Brave, Gemini, ChatGPT, Google Drive, WhatsApp.",
+            hotwords=(
+                f"{self.wake_word}. Take over, cancel task, switch tabs, Chrome, Brave, Gemini, ChatGPT, "
+                "Google Drive, WhatsApp, Notepad, checklist, packing checklist."
+            ),
         )
         return " ".join(segment.text.strip() for segment in segments).strip()
 

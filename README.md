@@ -63,6 +63,8 @@ Add the contact values you want to use in `[contact]` in your local `config.toml
 
 Say **“Hey Jarvis, take over and ...”** followed by the result you want. You can also say **“Start an agent task”**, describe the goal in several sentences, and say **“Run the task.”** Start with the relevant app or browser page on screen when the goal refers to the current window.
 
+Try **“Hey Jarvis, take over and open Notepad and write a three-item packing checklist.”** When you name an installed Windows app at the start of a goal, Jarvis opens it and verifies it is in front. For a short Notepad draft, the local model writes the content, and Jarvis reads it back from a new document before confirming it is ready.
+
 Jarvis uses Windows accessibility to identify controls. When those controls are missing, it can read a screenshot with local Windows OCR or pass the image to a configured local vision model. The model chooses one action at a time. Jarvis performs the clicks, drags, scrolling, text entry, and shortcuts, then re-reads the screen to decide what to do next. It checks for visible evidence before declaring a result.
 
 Press **Escape** or say **“Cancel task”** to stop. Jarvis asks for approval before detected send, upload, purchase, or delete actions. The screen and short task memory stay in the local session.

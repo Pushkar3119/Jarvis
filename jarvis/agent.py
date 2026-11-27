@@ -1,7 +1,7 @@
 """Observe, choose one action, execute it, then observe again."""
 
 import re
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
@@ -21,8 +21,17 @@ _SENSITIVE = re.compile(
 _DRAFT = re.compile(r"\b(?:draft|type|write|prepare)\b", re.I)
 _SHARING = re.compile(r"\b(?:send|submit|upload|publish|post|share)\b", re.I)
 _REMOTE_COMPOSER = re.compile(r"\b(?:whatsapp|gmail|outlook|messenger|chatgpt|gemini|teams|slack|discord)\b", re.I)
-_MUTATIONS = {"click", "double_click", "right_click", "fill", "type", "key", "scroll", "point", "drag", "focus", "open"}
+_CLICK_ACTIONS = {"click", "double_click", "right_click"}
+_MUTATIONS = _CLICK_ACTIONS | {"fill", "type", "key", "scroll", "point", "drag", "focus", "open"}
 _VISIBLE_CHECK = re.compile(r"\b(?:verify|confirm|check)(?: that)? ([^.!?]+)[.!?]?\s*$", re.I)
+_OPEN_GOAL = re.compile(r"^(?:(?:please|first)\s+)*(?:open|launch|start|bring up)\s+(.+)$", re.I | re.S)
+_NEXT_ACTION = re.compile(
+    r"(?:[.!?]\s+|[,;]\s*(?:and\s+)?(?:then\s+)?|\s+(?:and(?:\s+then)?|then)\s+)"
+    r"(?=(?:open|launch|go|switch|write|draft|compose|type|create|save|close|send|upload|attach|"
+    r"download|find|search|check|verify|read|copy|paste|delete|print|press|click|edit|rename)\b)",
+    re.I,
+)
+_WRITE_GOAL = re.compile(r"^(?:write|draft|compose)\s+(.+)$", re.I | re.S)
 
 
 class ScreenChanged(JarvisError):
@@ -38,12 +47,22 @@ class Control:
     runtime_id: tuple[int, ...] = ()
     point: tuple[int, int] | None = None
 
+    def identity(self) -> tuple:
+        return self.runtime_id or (self.role, self.label, self.point)
+
 
 @dataclass(frozen=True)
 class Window:
     handle: int
     title: str
     process: str
+
+
+@dataclass(frozen=True)
+class OpenedApp:
+    name: str
+    handle: int
+    draft_editor: bool = False
 
 
 @dataclass(frozen=True)
@@ -96,6 +115,14 @@ class Observation:
             self.handle, self.title, self.focused, self.bounds,
             tuple((item.role, item.label, item.value, item.state, item.point) for item in self.controls), self.text,
         )
+
+    def content_signature(self) -> tuple:
+        """Recognize a return to the same view even when focus or layout has shifted."""
+        controls = sorted(
+            (item.role, item.label, item.value, item.state.removesuffix("focused").removesuffix(", "))
+            for item in self.controls
+        )
+        return self.handle, self.title, tuple(controls), tuple(sorted(self.text))
 
     def grounds(self, evidence: str) -> bool:
         if evidence.casefold() in {"image", "screenshot"}:
@@ -175,7 +202,6 @@ class DesktopAgent:
         if not self.lock.acquire(blocking=False):
             return self._result("The previous desktop task is finishing. Try again in a moment.", "error")
         try:
-            self.brain.start()
             return self._work(goal, confirm, ask, report, cancel)
         except _ACTION_ERRORS as error:
             return self._result(str(error), "error")
@@ -183,13 +209,40 @@ class DesktopAgent:
             self.lock.release()
 
     def _work(self, goal, confirm, ask, report, cancel) -> Turn:
-        report("I’ll inspect the desktop and work through the goal. Say cancel task to stop me.")
         self.desktop.begin()
+
+        def stopped():
+            return cancel() or self.desktop.stop_requested()
+
+        if stopped():
+            return self._result("Stopped the desktop task.", "declined")
+        app = None
+        if opening := _OPEN_GOAL.fullmatch(goal):
+            target, *remaining = _NEXT_ACTION.split(opening[1], maxsplit=1)
+            app = self.desktop.open_named_app(target.strip(" .,!?"))
+            if stopped():
+                return self._result("Stopped the desktop task.", "declined")
+            if app is not None:
+                if not remaining:
+                    return self._result(f"Opened {app.name}.")
+                goal = remaining[0]
+                report(f"Opened {app.name}. Say cancel task to stop me.")
+        if app is None:
+            report("I’ll inspect the desktop and work through the goal. Say cancel task to stop me.")
+
+        self.brain.start()
+        if app is not None and app.draft_editor and not _NEXT_ACTION.search(goal) and (draft := _WRITE_GOAL.fullmatch(goal)):
+            text = self.brain.compose(draft[1])
+            if stopped() or not self.desktop.write_draft(app, text, stopped):
+                return self._result("Stopped the desktop task.", "declined")
+            return self._result(f"I wrote and verified your draft in {app.name}.")
+
         screen = self.desktop.observe(goal)
         recent = deque(maxlen=5)
         remembered = deque(maxlen=4)
         failed = set()
         corrected = set()
+        clicks_by_view = defaultdict(set)
         questions = 0
         actions = 0
         show_pixels = False
@@ -208,7 +261,15 @@ class DesktopAgent:
             ) else None
             signature = screen.signature()
             frame = screen.brief()
-            frame["failed_actions"] = sorted({
+            view = screen.content_signature()
+            previous_clicks = clicks_by_view[view]
+            blocked_clicks = {
+                (action, f"c{index}")
+                for index, item in enumerate(screen.controls, 1)
+                for action in _CLICK_ACTIONS
+                if (action, item.identity()) in previous_clicks
+            }
+            frame["failed_actions"] = sorted(blocked_clicks | {
                 (attempt.action, attempt.target) for attempt, view in failed if view == signature
             })
             step = self.brain.step(
@@ -266,21 +327,23 @@ class DesktopAgent:
             if step.action not in _MUTATIONS or actions >= self.max_steps:
                 break
             key = (step, signature)
-            if key in failed:
-                if key not in corrected:
-                    corrected.add(key)
+            repeated_click = (step.action, step.target.casefold()) in blocked_clicks
+            if key in failed or repeated_click:
+                retry_key = (step.action, step.target.casefold(), view if repeated_click else signature)
+                if retry_key not in corrected:
+                    corrected.add(retry_key)
                     recent.append(
                         f"Do not repeat {step.action} {step.target} on this screen. "
                         "Choose a different control or enter the requested data in the editable field."
                     )
                     continue
                 return self._result(
-                    f"Stopped after {actions} desktop actions because the same step didn’t change the screen.",
+                    "I stopped because the same action kept returning to a screen I’d already seen.",
                     "error",
                 )
             try:
                 label = self.desktop.label(step, screen)
-                if step.action in {"click", "double_click", "right_click"} and step.text.strip():
+                if step.action in _CLICK_ACTIONS and step.text.strip():
                     hint = re.sub(r"^[\w ]{1,22}:\s*", "", step.text.strip()).casefold().rstrip(".")
                     grounded_label = label.casefold().rstrip(".")
                     if hint and hint not in grounded_label and grounded_label not in hint:
@@ -312,6 +375,8 @@ class DesktopAgent:
                 recent.append(f"{step.action} {step.target}: {str(error)[:170]}")
                 screen = self.desktop.observe(goal, visual=screen.image is not None)
                 continue
+            if step.action in _CLICK_ACTIONS:
+                previous_clicks.add((step.action, screen.control(step.target).identity()))
             actions += 1
             self.desktop.settle()
             fresh = self.desktop.observe(goal, visual=screen.image is not None)
@@ -341,6 +406,4 @@ class DesktopAgent:
                     if current.signature() == fresh.signature():
                         return self._result(verified.text)
             screen = fresh
-            if actions in (6, 14, 22):
-                report(f"I’ve taken {actions} actions and am checking the result.")
-        return self._result(f"Stopped after {actions} desktop actions. I couldn’t verify that the whole task was complete.", "error")
+        return self._result("I couldn’t verify that the whole desktop task was complete.", "error")
