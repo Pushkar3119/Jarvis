@@ -45,7 +45,7 @@ Say “What can you do?” for a spoken list. Voice recognition and desktop comm
 | “Scroll down two pages” or “Press Control plus S” | Sends scrolling or a keyboard shortcut to the foreground app. |
 | “Type Project Update” or “Start dictation” | Enters text into the focused field. While dictating, say “New paragraph,” “Comma,” or “Stop dictation.” |
 | “Select the last sentence” or “Replace the heading with Project Update” | Selects the sentence before the caret or replaces the first line in a focused text editor. “Replace selected text with…” edits the current selection. |
-| “Switch to the second tab” or “Find deadline on this page” | Controls the foreground Windows browser. Say “Next tab,” “Close tab,” “Reopen the last tab,” or “Go back a page” for common navigation. |
+| “Switch tabs,” “Go to the ChatGPT tab,” or “Switch to the second tab” | Selects an open browser tab and confirms the selected title. Say “Show tabs” to hear the available titles or “Find deadline on this page” to search the current page. |
 | “Fill in my saved contact details and read them back” | Previews which accessible fields will be filled, writes the values you approve, and reads them back. “Type my email address” enters one saved value into the focused field. |
 | “Find the PDF I downloaded yesterday” | Searches known Windows folders and `[folders]` locations. Say “Open file result two,” “Rename it to Internship Form,” or “Move it to Documents.” |
 | “Undo the last file move” | Restores the last move, rename, or inbox sort from this session. Files with changed contents or occupied destinations are skipped. |
@@ -56,6 +56,16 @@ Say “What can you do?” for a spoken list. Voice recognition and desktop comm
 Use `wake_word = "Hey Jarvis"` in `[voice]` to require a wake phrase. Say the command in the same utterance or immediately after the phrase. Approval replies, dictation, and the next command after a numbered overlay or file search can follow without the wake phrase. Set the value to `""` for continuous command listening.
 
 Add the contact values you want to use in `[contact]` in your local `config.toml`. Jarvis fills recognized editable fields in the foreground app after approval. Use a separate spoken click to submit a form. Screen-label coverage depends on the controls the app exposes to Windows. The numbered grid is available for screen positions across apps.
+
+## Run a task by voice
+
+You can combine desktop actions in one request. Try **“Hey Jarvis, open Notepad, then type This is my voice test.”** For a longer request, say **“Hey Jarvis, start a task.”** Describe the steps in separate sentences, then say **“Run the task.”** Jarvis stops at a step it cannot complete and reports which one stopped.
+
+- **Drive to Gemini.** Say “Open Google Drive, then open University Question Paper, then open 2019 Pattern, then open Blockchain Technology. Download the question papers, attach them to Gemini, and type the prompt Give me the most frequently asked questions.” Jarvis saves the papers under `Downloads/Jarvis`, reads back the attachment names for approval, and leaves the prompt as a draft. The attachment limit depends on Gemini. [Gemini attachment limits](https://support.google.com/gemini/answer/14903178?hl=en)
+- **WhatsApp draft.** Say “Open WhatsApp, go to the chat with Alex, and type the message I'll be there at noon.” Jarvis opens the matching chat and types a draft for you to review.
+- **Other desktop tasks.** Combine app and tab switches, named button clicks, text entry, keyboard shortcuts, and file commands. When Ollama supplies steps for an unfamiliar request, Jarvis reads back the plan before executing it.
+
+These account workflows use a separate Chrome or Edge profile. To connect an account, say **“Hey Jarvis, sign in to the task browser for Google Drive”** or **“Hey Jarvis, sign in to the task browser for WhatsApp.”** Sign in or link WhatsApp in the browser window, then close that window. The profile keeps the sign-in for your next task. [Chrome profile behavior](https://developer.chrome.com/blog/remote-debugging-port)
 
 ## Desktop context and project tools
 
@@ -152,6 +162,6 @@ Run this once to add Jarvis Voice to your Windows Startup folder. Jarvis listens
 .\.venv\Scripts\python.exe -m jarvis --install-startup
 ```
 
-Use `python -m jarvis --voice-status` in the same environment to see the listener state, selected input, and whether it recently heard audio or the wake phrase. If Windows loses the microphone after sleep or disconnection, Jarvis retries. Set `microphone` in `[voice]` to part of another Windows input device's name to choose it explicitly.
+Use `python -m jarvis --voice-status` in the same environment to see the listener state, selected input, wake detection, and the action and outcome of the latest command. If Windows loses the microphone after sleep or disconnection, Jarvis retries. Set `microphone` in `[voice]` to part of another Windows input device's name to choose it explicitly.
 
 Say **“Hey Jarvis, stop listening”** or run `python -m jarvis --stop-voice` to stop the current session. Run `python -m jarvis --remove-startup` to remove the sign-in shortcut.

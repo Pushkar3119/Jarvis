@@ -5,6 +5,7 @@ import re
 from . import JarvisError
 from .model import Action, Decision
 from .spoken import spoken_number
+from .web_apps import web_app
 
 
 _CONTACT_NAMES = {
@@ -29,6 +30,18 @@ def _index(text: str) -> int:
     return number
 
 
+def _tab(target: str) -> Decision:
+    label = re.sub(r"^the\s+", "", _unquote(target), flags=re.I).strip()
+    if label.casefold() in {"", "next", "other"}:
+        return Decision(Action.BROWSER, "next")
+    if label.casefold() == "previous":
+        return Decision(Action.BROWSER, "previous")
+    rank = 0 if label.casefold() == "last" else spoken_number(label)
+    if rank is not None:
+        return Decision(Action.BROWSER, "tab", value=rank)
+    return Decision(Action.BROWSER, "tab-name", detail=label)
+
+
 def advanced_request(raw: str) -> Decision | None:
     text = raw.rstrip(" .!?")
     words = text.casefold()
@@ -44,7 +57,11 @@ def advanced_request(raw: str) -> Decision | None:
         "start dictation": Decision(Action.DICTATION, "start"),
         "stop dictation": Decision(Action.DICTATION, "stop"),
         "next tab": Decision(Action.BROWSER, "next"),
+        "switch tabs": Decision(Action.BROWSER, "next"),
+        "switch tab": Decision(Action.BROWSER, "next"),
         "previous tab": Decision(Action.BROWSER, "previous"),
+        "show tabs": Decision(Action.BROWSER, "list"),
+        "list tabs": Decision(Action.BROWSER, "list"),
         "open a new tab": Decision(Action.BROWSER, "new"),
         "new tab": Decision(Action.BROWSER, "new"),
         "close this tab": Decision(Action.BROWSER, "close"),
@@ -71,6 +88,8 @@ def advanced_request(raw: str) -> Decision | None:
         return Decision(Action.SCROLL, match[1], value=count, detail="page" if (match[3] or "").startswith("page") else "line")
     if match := re.fullmatch(r"press (.+)", text, re.IGNORECASE):
         return Decision(Action.PRESS_KEY, match[1])
+    if match := re.fullmatch(r"wait for (?:the )?(.+?)(?: to appear)?", text, re.IGNORECASE):
+        return Decision(Action.WAIT_CONTROL, _unquote(match[1]))
 
     if re.fullmatch(r"select (?:the )?last (?:dictated )?sentence", words):
         return Decision(Action.SELECT_SENTENCE)
@@ -83,14 +102,18 @@ def advanced_request(raw: str) -> Decision | None:
             return Decision(Action.TYPE_TEXT, _CONTACT_NAMES[contact[1]], detail="contact")
         return Decision(Action.TYPE_TEXT, value)
 
-    if match := re.fullmatch(r"(?:switch to|go to|select) (?:the )?(.+?) (?:browser )?tab", words):
-        if match[1] in ("next", "previous"):
-            return Decision(Action.BROWSER, match[1])
-        number = 0 if match[1] == "last" else _index(match[1])
-        return Decision(Action.BROWSER, "tab", value=number)
-    if match := re.fullmatch(r"(?:switch to|go to|select) tab (.+)", words):
-        number = 0 if match[1] == "last" else _index(match[1])
-        return Decision(Action.BROWSER, "tab", value=number)
+    if match := re.fullmatch(
+        r"(?:switch(?: to)?|go to|move to|select|jump to|change to) (?:the )?(?:browser )?tabs?(?: (?:to )?(.+))?",
+        text, re.IGNORECASE,
+    ):
+        return _tab(match[1] or "")
+    if match := re.fullmatch(
+        r"(?:switch(?: to)?|go to|move to|select|jump to|change to) (?:the )?(.+?) (?:browser )?tab",
+        text, re.IGNORECASE,
+    ):
+        return _tab(match[1])
+    if (match := re.fullmatch(r"switch to (.+)", text, re.IGNORECASE)) and web_app(match[1]):
+        return _tab(match[1])
     if match := re.fullmatch(r"find (.+?) (?:on|in) (?:this|the|the current) (?:web )?page", text, re.IGNORECASE):
         return Decision(Action.BROWSER, "find", detail=_unquote(match[1]))
     if re.fullmatch(r"(?:fill|autofill) (?:in )?(?:my )?(?:saved )?contact details(?: and read (?:them|it) back)?", words):

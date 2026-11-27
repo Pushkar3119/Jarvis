@@ -1,6 +1,7 @@
 """Run Jarvis in a terminal with text or hands-free voice input."""
 
 import argparse
+import re
 import sys
 from contextlib import ExitStack
 from pathlib import Path
@@ -14,6 +15,7 @@ from .config import load_settings
 from .demo import DemoDesktop, DemoModel, create_demo
 from .desktop import Desktop
 from .model import Action, OllamaModel
+from .tasks import TaskRunner
 from .voice import MicrophoneUnavailable, Voice
 from .voice_startup import VoiceRuntime, startup_shortcut, stop_voice, voice_status, workspace_ollama
 from .wake import WakeGate, command_text, dictation_text
@@ -22,9 +24,12 @@ from .workbench import run_workbench
 
 def _session(
     assistant: Assistant, voice: Voice | None, wake_word: str = "", runtime: VoiceRuntime | None = None,
+    tasks: TaskRunner | None = None,
 ) -> None:
     gate = WakeGate(wake_word if voice else "")
     dictating = False
+    last_command = ""
+    last_result = ""
 
     def receive(*, follow_up: bool = False) -> str:
         if voice is None:
@@ -81,7 +86,31 @@ def _session(
         answer = command_text(receive(follow_up=True))
         if answer in {"cancel", "cancel action"}:
             assistant.shutdown()
-        return answer in {"yes", "y"}
+        return answer in {"yes", "y", "yeah", "yep", "go ahead", "approve"} or bool(re.fullmatch(r"yes[, ]+please", answer))
+
+    def collect_task():
+        emit("Tell me the task in as many parts as you need. Say run the task when you're ready.")
+        parts, silent = [], 0
+        while silent < 2:
+            heard = receive(follow_up=True)
+            phrase = command_text(heard)
+            if phrase in {"cancel", "cancel action", "cancel the task", "cancel task"}:
+                emit("Task canceled.")
+                return None
+            if phrase in {"run task", "run the task", "do the task", "execute the task"}:
+                if parts:
+                    return " ".join(parts)
+                emit("Tell me what to do in the task first.")
+            elif heard:
+                silent = 0
+                parts.append(heard if heard[-1] in ".!?;" else heard + ".")
+                if sum(map(len, parts)) > 5000:
+                    emit("I stopped collecting. Split this request into shorter tasks.")
+                    return None
+            else:
+                silent += 1
+        emit("Task capture ended. Say start a task to try again.")
+        return None
 
     if runtime is None or not runtime.background:
         if gate.pattern:
@@ -99,13 +128,33 @@ def _session(
             except (JarvisError, OSError) as error:
                 emit(str(error))
             continue
-        result = assistant.respond_turn(request, confirm)
+        if phrase in {"what did you hear", "repeat my last command"}:
+            emit(f"I heard {last_command}" if last_command else "I haven't received a command yet.")
+            gate.arm()
+            continue
+        if phrase in {"what did you do", "repeat the result", "what happened"}:
+            emit(last_result or "I haven't run a command yet.")
+            gate.arm()
+            continue
+        collected = tasks is not None and phrase in {
+            "start a task", "start task", "start a new task", "plan a task", "new task",
+        }
+        if collected:
+            request = collect_task()
+            if not request:
+                continue
+        result = tasks.run(request, confirm, emit, explicit=collected) if tasks is not None else None
+        if result is None:
+            result = assistant.respond_turn(request, confirm)
         if result.status == "completed" and result.action is Action.DICTATION:
             dictating = phrase == "start dictation"
         if result.action is Action.CANCEL:
             dictating = False
-        if result.status == "completed" and result.action in (Action.SHOW_TARGETS, Action.FIND_FILE, Action.PICK_FILE):
+        if result.status in {"completed", "error"} and result.action not in {None, Action.REPLY, Action.CANCEL, Action.DICTATION}:
             gate.arm()
+        if runtime is not None:
+            runtime.update(last_action=result.action.value if result.action else "", last_result=result.status, last_command=time())
+        last_command, last_result = request, result.message
         emit(result.message)
 
 
@@ -163,11 +212,13 @@ def main() -> int:
                 voice = Voice(settings, runtime.update)
             servers = Servers(settings.projects, root)
             assistant = Assistant(model, desktop, settings, servers, voice_enabled=voice is not None)
+            tasks = TaskRunner(assistant, args.config.resolve().parent / "models" / "task-browser", demo=args.demo)
+            stack.callback(tasks.close)
             try:
                 if args.app:
                     run_workbench(assistant, demo=args.demo, model_name="Demo router" if args.demo else settings.model)
                 else:
-                    _session(assistant, voice, settings.wake_word, runtime)
+                    _session(assistant, voice, settings.wake_word, runtime, tasks)
             finally:
                 try:
                     assistant.shutdown()

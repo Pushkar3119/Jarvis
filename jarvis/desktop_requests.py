@@ -98,7 +98,8 @@ def control_request(request: str, projects: Iterable[str] = ()) -> Decision | No
             "channels, control playback, adjust volume and brightness, check the battery, take screenshots, "
             "read desktop text, organize folders, check CPU and RAM, and manage configured development servers. "
             "I can number and click screen controls, type dictation, fill saved contact details, search and move files, "
-            "switch browser tabs, arrange windows, and change the audio output."
+            "switch browser tabs by name, arrange windows, and change the audio output. "
+            "Say start a task to describe several actions, then say run the task."
         ))
 
     if re.fullmatch(r"(?:open|follow) (?:the |my )?(?:clipboard link|link (?:from|in|on) (?:my |the )?clipboard|link i (?:just )?copied)", words):

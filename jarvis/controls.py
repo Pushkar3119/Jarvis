@@ -13,12 +13,14 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from . import JarvisError
+from .browser_tabs import BROWSER_PROCESSES, foreground_web_host, focus_window, switch_browser_tab
 from .config import Settings
 from .file_work import FILE_ACTIONS, FileWork
 from .interaction import INTERACTION_ACTIONS, WindowsInteraction
 from .links import YOUTUBE, http_url, open_web, search_web, youtube_destination, youtube_result
 from .model import Action, Decision
 from .plans import Proposal
+from .web_apps import WEB_APPS, app_host, installed_browser, web_app
 
 
 _FOLDER_IDS = {
@@ -50,16 +52,17 @@ _WEBSITES = {
     "web browser": ("https://www.google.com/", "the browser"),
     "google": ("https://www.google.com/", "Google"),
     "gmail": ("https://mail.google.com/", "Gmail"),
-    "google drive": ("https://drive.google.com/", "Google Drive"),
     "github": ("https://github.com/", "GitHub"),
 }
 _APP_ALIASES = {
     "chrome": "google chrome", "edge": "microsoft edge", "explorer": "file explorer",
     "chrome browser": "google chrome", "edge browser": "microsoft edge",
+    "brave browser": "brave",
     "vs code": "visual studio code", "vscode": "visual studio code", "word": "microsoft word", "excel": "microsoft excel",
 }
 _PROCESS_NAMES = {
     "google chrome": {"chrome"}, "microsoft edge": {"msedge"}, "visual studio code": {"code"},
+    "brave": {"brave"},
     "file explorer": {"explorer"}, "calculator": {"calc", "calculatorapp"},
     "microsoft word": {"winword"}, "microsoft excel": {"excel"}, "settings": {"systemsettings"},
 }
@@ -185,8 +188,48 @@ class WindowsControls:
     def shutdown(self) -> None:
         self.interaction.cancel()
 
+    def visible_controls(self) -> tuple[str, ...]:
+        handle = self.interaction._active()
+        targets = self.interaction._targets(handle, self.interaction._bounds(handle))
+        return tuple(dict.fromkeys(target.label for target in targets))[:18]
+
+    def task_downloads(self) -> Path:
+        return _known_folder("downloads") / "Jarvis"
+
+    def focus_open_target(self, target: str) -> None:
+        from time import monotonic, sleep
+
+        name = _name(target)
+        site = web_app(name)
+        link = http_url(target, allow_domain=False)
+        host = app_host(site) if site else urlsplit(
+            link or self.project_urls.get(name) or _WEBSITES.get(name, ("", ""))[0],
+        ).hostname
+        deadline = monotonic() + 9
+        while monotonic() < deadline:
+            try:
+                if host:
+                    if foreground_web_host() == host:
+                        return
+                else:
+                    focus_window(_matching_windows(target)[0].handle)
+                    return
+            except JarvisError:
+                pass
+            sleep(0.15)
+        raise JarvisError(f"I couldn't verify that {target} is in front for the next action.")
+
     def execute(self, decision: Decision) -> str | Proposal:
         action, target = decision.action, decision.target
+        if action is Action.BROWSER and target in {"tab", "tab-name", "next", "previous", "list"} and os.name == "nt":
+            import win32gui
+
+            self.interaction.dismiss()
+            self.interaction.recent_text = ""
+            foreground = win32gui.GetForegroundWindow()
+            handles = [window.handle for window in _visible_windows() if window.process in BROWSER_PROCESSES]
+            handles.sort(key=lambda handle: handle != foreground)
+            return switch_browser_tab(decision, handles)
         if action in INTERACTION_ACTIONS:
             return self.interaction.execute(decision)
         if action in FILE_ACTIONS:
@@ -308,9 +351,14 @@ class WindowsControls:
             return f"Opened {name}."
         if name in _WEBSITES:
             return open_web(*_WEBSITES[name])
+        if site := web_app(name):
+            return open_web(*WEB_APPS[site])
         app = _APP_ALIASES.get(name, name)
         if app in _BUILT_INS:
             os.startfile(_system_program(_BUILT_INS[app]))
+            return f"Opened {app}."
+        if executable := installed_browser(app):
+            os.startfile(str(executable))
             return f"Opened {app}."
         if Path(path_text).suffix.casefold() in _DOCUMENTS or path_text != target:
             document = self._find_document(path_text)
@@ -352,19 +400,13 @@ class WindowsControls:
 
     def change_window(self, action: Action, target: str) -> str:
         window = _matching_windows(target)[0]
-        import pywintypes
         import win32con
         import win32gui
 
         if action is Action.MINIMIZE_APP:
             win32gui.ShowWindow(window.handle, win32con.SW_MINIMIZE)
             return f"Minimized {target}."
-        if win32gui.IsIconic(window.handle):
-            win32gui.ShowWindow(window.handle, win32con.SW_RESTORE)
-        try:
-            win32gui.SetForegroundWindow(window.handle)
-        except pywintypes.error:
-            raise JarvisError(f"Windows kept the current window in front of {target}.") from None
+        focus_window(window.handle)
         return f"Switched to {target}."
 
     @staticmethod

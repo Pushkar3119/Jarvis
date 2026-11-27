@@ -91,7 +91,7 @@ class Voice:
                     raise OSError("Windows returned no microphone stream.")
                 if self.report:
                     self.report(state="listening", microphone=self.microphone_name, problem="")
-                audio = self.recognizer.listen(source, timeout=7, phrase_time_limit=16)
+                audio = self.recognizer.listen(source, timeout=7, phrase_time_limit=28)
         except self.wait_timeout:
             return ""
         except (AssertionError, AttributeError, OSError, ValueError) as error:

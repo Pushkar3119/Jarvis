@@ -17,7 +17,7 @@ from .win_input import enable_dpi_awareness, key_names, send_key, send_text
 
 
 INTERACTION_ACTIONS = frozenset({
-    Action.SHOW_TARGETS, Action.POINTER, Action.SCROLL, Action.PRESS_KEY, Action.TYPE_TEXT, Action.SELECT_SENTENCE,
+    Action.SHOW_TARGETS, Action.WAIT_CONTROL, Action.POINTER, Action.SCROLL, Action.PRESS_KEY, Action.TYPE_TEXT, Action.SELECT_SENTENCE,
     Action.DICTATION, Action.CANCEL, Action.BROWSER, Action.FILL_CONTACT,
 })
 _POINTER_ROLES = {
@@ -27,7 +27,7 @@ _POINTER_ROLES = {
 _IMPORTANT_BUTTON = re.compile(r"^(?:send|submit|delete|remove|pay|buy|purchase|confirm purchase)(?:\s|$)", re.IGNORECASE)
 _BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe"}
 _BROWSER_KEYS = {
-    "next": "ctrl tab", "previous": "ctrl shift tab", "new": "ctrl t", "close": "ctrl w",
+    "new": "ctrl t", "close": "ctrl w",
     "reopen": "ctrl shift t", "back": "alt left", "forward": "alt right",
 }
 _FIELD_NAMES = {
@@ -116,6 +116,16 @@ class WindowsInteraction:
             raise JarvisError("Screen controls are available in Windows or in the model-free demo.")
         if action is Action.SHOW_TARGETS:
             return self.show(target)
+        if action is Action.WAIT_CONTROL:
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline:
+                try:
+                    self._pointer_target(target)
+                except JarvisError:
+                    time.sleep(0.18)
+                else:
+                    return f"{target} is available."
+            raise JarvisError(f"I didn't see {target} appear in the foreground app.")
         if action is Action.POINTER:
             return self.pointer(decision)
         if action is Action.SCROLL:
@@ -416,12 +426,6 @@ class WindowsInteraction:
         self.dismiss()
         self.recent_text = ""
         mode = decision.target
-        if mode == "tab":
-            rank = decision.value
-            if rank is None or not 0 <= rank <= 8:
-                raise JarvisError("Choose browser tab one through eight, or the last tab.")
-            send_key(f"ctrl {rank or 9}")
-            return f"Switched to {'the last tab' if rank == 0 else f'tab {rank}'}."
         if mode == "find":
             send_key("ctrl f")
             time.sleep(0.16)
@@ -431,8 +435,7 @@ class WindowsInteraction:
             send_text(decision.detail)
             return f"Searching this page for {decision.detail}."
         send_key(_BROWSER_KEYS[mode])
-        return {"next": "Switched to the next tab.", "previous": "Switched to the previous tab.",
-                "new": "Opened a new tab.", "close": "Closed the current tab.", "reopen": "Reopened the last tab.",
+        return {"new": "Opened a new tab.", "close": "Closed the current tab.", "reopen": "Reopened the last tab.",
                 "back": "Went back a page.", "forward": "Went forward a page."}[mode]
 
     @staticmethod
